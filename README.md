@@ -9,6 +9,10 @@
 - Chạy nền khi đóng cửa sổ; bấm icon Dock hoặc Cmd+0 để mở lại. Tuỳ chọn mở khi đăng nhập máy.
 - Link ngoài mở bằng trình duyệt mặc định; file tải về vào Downloads và được gắn cờ quarantine.
 
+## Tải về
+Bản cài sẵn (`.dmg`, chạy trên cả Mac Intel và Apple Silicon) ở trang
+[Releases](https://github.com/cvhoangpt/messback/releases/latest). Hướng dẫn mở lần đầu có trong ghi chú phát hành.
+
 ## Bảo mật
 - Trang web chỉ gọi được 3 lệnh: `notify`, `set_unread`, `open_external` (xem `src-tauri/capabilities/`).
 - Chỉ điều hướng trong app tới các trang HTTPS của Messenger/Meta; còn lại mở bằng trình duyệt hoặc bị chặn.
@@ -26,6 +30,13 @@ cargo tauri build --target universal-apple-darwin
 ```
 
 Kết quả: `src-tauri/target/universal-apple-darwin/release/bundle/{macos,dmg}/`.
+
+### Phát hành bản mới
+Tăng `version` trong `src-tauri/tauri.conf.json` và `src-tauri/Cargo.toml`, sửa `RELEASE_NOTES.md`, rồi:
+```sh
+git tag v0.1.1 && git push origin v0.1.1
+```
+GitHub Actions (`.github/workflows/release.yml`) sẽ tự build bản universal và tạo Release kèm `.dmg` + `SHA256SUMS.txt`.
 
 App được ký ad-hoc (không phải Developer ID): khi mở lần đầu trên máy khác, chuột phải vào app → **Mở**.
 

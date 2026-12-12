@@ -1,0 +1,71 @@
+# Đẩy tag dạng v1.2.3 -> GitHub tự build bản universal (Intel + Apple Silicon),
+# tạo Release kèm file .dmg và SHA256SUMS.txt.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag đã có sẵn để build lại (vd. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      # Repo dùng object format SHA-256: actions/checkout chưa hỗ trợ, nên clone tay
+      # (git clone tự nhận định dạng repo).
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch "$TAG" \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
+          cd src && git log -1 --format='%H %s'
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+            src/src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('src/src-tauri/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Install tauri-cli
+        run: command -v cargo-tauri || cargo install tauri-cli --version "^2" --locked
+
+      - name: Build universal app + dmg
+        working-directory: src/src-tauri
+        run: cargo tauri build --target universal-apple-darwin
+
+      - name: Verify + checksum
+        working-directory: src/src-tauri/target/universal-apple-darwin/release/bundle
+        run: |
+          lipo -info macos/Messback.app/Contents/MacOS/messback
+          codesign -v --deep --strict macos/Messback.app
+          cd dmg
+          shasum -a 256 *.dmg | tee SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Messback ${{ env.TAG }}
+          body_path: src/RELEASE_NOTES.md
+          files: |
+            src/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src/src-tauri/target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
