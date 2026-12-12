@@ -55,6 +55,15 @@ jobs:
           if [ -z "$KEY" ]; then
             echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY (see README > Releasing)"; exit 1
           fi
+          # A Tauri key file is base64 that always starts with "dW50cnVzdGVk" ("untrusted").
+          # Anything else (e.g. the text "pbcopy < ~/.tauri/messback.key") means the wrong thing was pasted.
+          case "$KEY" in
+            dW50cnVzdGVk*) ;;
+            *) echo "::error title=Signing key::TAURI_SIGNING_PRIVATE_KEY is not a Tauri key. Run 'pbcopy < ~/.tauri/messback.key' in Terminal, then paste the clipboard into the secret (do not paste the command itself)."; exit 1 ;;
+          esac
+          if printf '%s' "$KEY" | LC_ALL=C grep -q '[^A-Za-z0-9+/=]'; then
+            echo "::error title=Signing key::TAURI_SIGNING_PRIVATE_KEY contains characters that are not base64."; exit 1
+          fi
           echo "::add-mask::$KEY"
           [ -n "$PW" ] && echo "::add-mask::$PW"
           {
