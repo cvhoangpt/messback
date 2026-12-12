@@ -24,6 +24,9 @@ the first launch: open **System Settings → Privacy & Security** and click **Op
   request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
   and turn the notification sound and the unread badge on the Dock icon on/off.
   Settings are stored in `~/Library/Application Support/com.cvh.messback/settings.json`.
+- **Languages**: Vietnamese, English and French for the app's own menus, dialogs, notifications and
+  Settings window (Messenger's page follows your Facebook language). Defaults to the macOS language
+  (English if unsupported); change it in Settings → Language.
 - Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
   clicking one opens Messback).
 

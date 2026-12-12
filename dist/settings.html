@@ -1,38 +1,48 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cài đặt Messback</title>
+<title>Messback</title>
 <link rel="stylesheet" href="settings.css">
 </head>
 <body>
 <main>
   <section>
-    <h2>Cập nhật</h2>
+    <h2 data-i18n="general"></h2>
+    <div class="group">
+      <div class="row">
+        <span class="label" data-i18n="language"></span>
+        <select id="lang"></select>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-i18n="updates"></h2>
     <div class="group">
       <label class="row">
-        <span class="label">Tự động kiểm tra bản mới</span>
+        <span class="label" data-i18n="autoUpdate"></span>
         <input type="checkbox" id="auto">
       </label>
       <div class="row">
-        <span class="label">Kiểm tra</span>
+        <span class="label" data-i18n="checkEvery"></span>
         <select id="interval"></select>
       </div>
       <div class="row">
         <span class="label muted" id="version"></span>
-        <button id="check">Kiểm tra ngay</button>
+        <button id="check" data-i18n="checkNow"></button>
       </div>
     </div>
-    <p class="hint">Messback luôn hỏi bạn trước khi tải và cài bản mới.</p>
+    <p class="hint" data-i18n="updateHint"></p>
   </section>
 
   <section>
-    <h2>Thông báo</h2>
+    <h2 data-i18n="notifications"></h2>
     <div class="group">
       <div class="row">
-        <span class="label">Quyền gửi thông báo</span>
-        <span class="status" id="nstatus"><span class="dot"></span><span id="ntext">Đang kiểm tra…</span></span>
+        <span class="label" data-i18n="permission"></span>
+        <span class="status" id="nstatus"><span class="dot"></span><span id="ntext"></span></span>
       </div>
       <div class="row note" id="nhintrow" hidden>
         <span class="label muted" id="nhint"></span>
@@ -40,19 +50,19 @@
       <div class="row end">
         <span class="buttons">
           <button id="naction" hidden></button>
-          <button id="ntest">Gửi thông báo thử</button>
+          <button id="ntest" data-i18n="sendTest"></button>
         </span>
       </div>
       <label class="row">
-        <span class="label">Phát âm thanh</span>
+        <span class="label" data-i18n="sound"></span>
         <input type="checkbox" id="nsound">
       </label>
       <label class="row">
-        <span class="label">Số tin chưa đọc trên Dock</span>
+        <span class="label" data-i18n="badge"></span>
         <input type="checkbox" id="nbadge">
       </label>
     </div>
-    <p class="hint">Kiểu banner và thông báo trên màn hình khoá chỉnh trong Cài đặt hệ thống → Thông báo → Messback.</p>
+    <p class="hint" data-i18n="notifHint"></p>
   </section>
   <p class="saved" id="saved" aria-live="polite"></p>
 </main>

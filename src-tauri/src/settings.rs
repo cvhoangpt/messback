@@ -27,11 +27,19 @@ pub struct Settings {
     pub notify_sound: bool,
     /// Hiện số tin chưa đọc trên icon Dock.
     pub dock_badge: bool,
+    /// Ngôn ngữ giao diện của app: "system" | "vi" | "en" | "fr".
+    pub language: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true }
+        Self {
+            auto_update: true,
+            update_interval_hours: 6,
+            notify_sound: true,
+            dock_badge: true,
+            language: "system".into(),
+        }
     }
 }
 
@@ -39,6 +47,9 @@ impl Settings {
     fn sanitized(mut self) -> Self {
         if !INTERVALS.contains(&self.update_interval_hours) {
             self.update_interval_hours = 6;
+        }
+        if !crate::i18n::CHOICES.contains(&self.language.as_str()) {
+            self.language = "system".into();
         }
         self
     }
@@ -67,7 +78,7 @@ pub fn get() -> Settings {
 }
 
 fn save(app: &AppHandle, s: &Settings) -> Result<(), String> {
-    let p = path(app).ok_or("không tìm thấy thư mục cấu hình")?;
+    let p = path(app).ok_or(crate::i18n::t("error.config_dir"))?;
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -86,8 +97,8 @@ pub fn open(app: &AppHandle) {
         return;
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
-        .title("Cài đặt Messback")
-        .inner_size(480.0, 500.0)
+        .title(crate::i18n::t("window.settings"))
+        .inner_size(480.0, 600.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -109,15 +120,16 @@ pub fn open(app: &AppHandle) {
               const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a);
               const r = {};
               try { r.get = await inv("settings_get"); } catch (e) { r.get = "ERR " + e; }
-              try { r.set = await inv("settings_set", { settings: { auto_update: false, update_interval_hours: 999, notify_sound: false, dock_badge: false } }); } catch (e) { r.set = "ERR " + e; }
+              try { r.set = await inv("settings_set", { settings: { auto_update: false, update_interval_hours: 999, notify_sound: false, dock_badge: false, language: "xx" } }); } catch (e) { r.set = "ERR " + e; }
               try { r.status = await inv("notif_status"); } catch (e) { r.status = "ERR " + e; }
               try { await inv("notif_test"); r.test = "ok"; } catch (e) { r.test = "ERR " + e; }
               try { await inv("notif_open_system_settings"); r.open = "ok"; } catch (e) { r.open = "ERR " + e; }
               try { await inv("notify", { title: "x", body: "y" }); r.notify = "ALLOWED(FAIL)"; } catch (e) { r.notify = "denied"; }
               try { await inv("plugin:opener|open_url", { url: "https://example.com" }); r.opener = "ALLOWED(FAIL)"; } catch (e) { r.opener = "denied"; }
               r.toggles = [document.getElementById("nsound").checked, document.getElementById("nbadge").checked].join(",");
+              try { r.fr = (await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true, language: "fr" } })).language; r.frlang = (await inv("settings_get")).lang; } catch (e) { r.fr = "ERR " + e; }
               r.ui = document.getElementById("ntext").textContent + " | " + document.getElementById("version").textContent;
-              try { r.restore = await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true } }); } catch (e) { r.restore = "ERR " + e; }
+              try { r.restore = await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true, language: "system" } }); } catch (e) { r.restore = "ERR " + e; }
               document.title = "RESULT " + JSON.stringify(r);
             }, 1500);"#);
         }
@@ -143,6 +155,10 @@ pub struct Info {
     version: String,
     settings: Settings,
     intervals: Vec<u32>,
+    /// Ngôn ngữ đang dùng thật sự ("vi" | "en" | "fr") sau khi xét "system".
+    lang: &'static str,
+    /// Ngôn ngữ của macOS (để ghi "Theo hệ thống (…)").
+    system_lang: &'static str,
 }
 
 #[tauri::command]
@@ -152,6 +168,8 @@ pub fn settings_get(app: AppHandle, webview: Webview) -> Result<Info, String> {
         version: app.package_info().version.to_string(),
         settings: get(),
         intervals: INTERVALS.to_vec(),
+        lang: crate::i18n::lang().code(),
+        system_lang: crate::i18n::system_lang().code(),
     })
 }
 
@@ -160,8 +178,24 @@ pub fn settings_set(app: AppHandle, webview: Webview, settings: Settings) -> Res
     only_settings(&webview)?;
     let s = settings.sanitized();
     save(&app, &s)?;
+    let lang_changed = get().language != s.language;
     if let Ok(mut c) = CURRENT.write() {
         *c = Some(s.clone());
+    }
+    if lang_changed {
+        // Menu, tiêu đề cửa sổ Cài đặt và các hộp thoại sau đó dùng ngôn ngữ mới ngay;
+        // chuỗi do macOS hiện (xin quyền camera/micro) theo ngôn ngữ mới từ lần mở app sau.
+        crate::i18n::apply_app_language(&s.language);
+        crate::rebuild_menu(&app);
+        let _ = webview.window().set_title(crate::i18n::t("window.settings"));
+        if selftest() {
+            eprintln!(
+                "[selftest] LANG -> {} | menu.quit={} | window={}",
+                crate::i18n::lang().code(),
+                crate::i18n::t("menu.quit"),
+                crate::i18n::t("window.settings")
+            );
+        }
     }
     // Áp dụng ngay số đếm Dock (bật/tắt) mà không cần chờ tin mới.
     crate::apply_badge(&app);
@@ -201,7 +235,7 @@ pub async fn notif_request(webview: Webview) -> Result<String, String> {
 #[tauri::command]
 pub fn notif_test(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_settings(&webview)?;
-    crate::notify::show(&app, "Messback", "Đây là thông báo thử. Thông báo đang hoạt động!");
+    crate::notify::show(&app, "Messback", crate::i18n::t("notify.test"));
     Ok(())
 }
 
@@ -229,13 +263,14 @@ mod tests {
     #[test]
     fn old_file_gets_new_defaults() {
         let s: Settings = serde_json::from_str(r#"{"auto_update":false,"update_interval_hours":24}"#).unwrap();
-        assert_eq!(s, Settings { auto_update: false, update_interval_hours: 24, notify_sound: true, dock_badge: true });
+        assert_eq!(s, Settings { auto_update: false, update_interval_hours: 24, notify_sound: true, dock_badge: true, language: "system".into() });
     }
 
     #[test]
     fn invalid_interval_is_sanitized() {
-        let s = Settings { update_interval_hours: 999, ..Default::default() }.sanitized();
+        let s = Settings { update_interval_hours: 999, language: "de".into(), ..Default::default() }.sanitized();
         assert_eq!(s.update_interval_hours, 6);
+        assert_eq!(s.language, "system");
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, Settings::default());
     }

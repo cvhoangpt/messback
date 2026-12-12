@@ -1,0 +1,3 @@
+/* Demandes d’autorisation de macOS */
+"NSCameraUsageDescription" = "Messback a besoin de la caméra pour les appels vidéo sur Messenger.";
+"NSMicrophoneUsageDescription" = "Messback a besoin du micro pour les appels audio/vidéo et les messages vocaux sur Messenger.";

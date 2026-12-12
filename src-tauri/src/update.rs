@@ -14,6 +14,7 @@ use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use crate::i18n::{t, tf};
 use crate::{persist_session_cookies, selftest, show_main, truncate, QUITTING};
 
 const FIRST_CHECK: Duration = Duration::from_secs(20);
@@ -96,7 +97,7 @@ async fn check(app: &AppHandle, manual: bool) {
                 info(
                     app,
                     "Messback",
-                    format!("Bạn đang dùng bản mới nhất ({}).", app.package_info().version),
+                    tf("update.latest", &[&app.package_info().version.to_string()]),
                     MessageDialogKind::Info,
                 );
             }
@@ -107,8 +108,8 @@ async fn check(app: &AppHandle, manual: bool) {
             if manual {
                 info(
                     app,
-                    "Không kiểm tra được cập nhật",
-                    format!("Vui lòng thử lại sau.\n\n{}", truncate(&e.to_string(), 300)),
+                    t("update.check_failed.title"),
+                    format!("{}\n\n{}", t("update.check_failed.body"), truncate(&e.to_string(), 300)),
                     MessageDialogKind::Warning,
                 );
             }
@@ -124,16 +125,18 @@ fn ask(app: AppHandle, update: Update) {
         .map(|b| format!("\n\n{}", truncate(b.trim(), 600)))
         .unwrap_or_default();
     let msg = format!(
-        "Bản {} đã sẵn sàng (bạn đang dùng {}).{}\n\nCập nhật ngay? Messback sẽ tự mở lại sau khi cài.",
-        update.version, update.current_version, notes
+        "{}{}\n\n{}",
+        tf("update.available.body", &[&update.version, &update.current_version]),
+        notes,
+        t("update.available.ask")
     );
     show_main(&app);
     let app2 = app.clone();
     app.dialog()
         .message(msg)
-        .title("Có bản Messback mới")
+        .title(t("update.available.title"))
         .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom("Cập nhật".into(), "Để sau".into()))
+        .buttons(MessageDialogButtons::OkCancelCustom(t("update.button.install").into(), t("update.button.later").into()))
         .show(move |yes| {
             if !yes {
                 if let Ok(mut d) = DECLINED.lock() {
@@ -147,7 +150,7 @@ fn ask(app: AppHandle, update: Update) {
 }
 
 async fn install(app: AppHandle, update: Update) {
-    crate::notify::show(&app, "Đang cập nhật Messback", &format!("Đang tải bản {}…", update.version));
+    crate::notify::show(&app, t("update.downloading.title"), &tf("update.downloading.body", &[&update.version]));
     // Tải + kiểm chữ ký (minisign, public key trong tauri.conf.json) + thay app.
     match update.download_and_install(|_, _| {}, || {}).await {
         Ok(()) => {
@@ -169,12 +172,8 @@ async fn install(app: AppHandle, update: Update) {
             if auto_accept() { eprintln!("[selftest] UPDATE install-failed: {e}"); BUSY.store(false, Ordering::SeqCst); return; }
             info(
                 &app,
-                "Cập nhật thất bại",
-                format!(
-                    "Không cài được bản {}. Bạn vẫn có thể tải thủ công ở trang Releases.\n\n{}",
-                    update.version,
-                    truncate(&e.to_string(), 300)
-                ),
+                t("update.failed.title"),
+                format!("{}\n\n{}", tf("update.failed.body", &[&update.version]), truncate(&e.to_string(), 300)),
                 MessageDialogKind::Error,
             );
             BUSY.store(false, Ordering::SeqCst);

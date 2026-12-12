@@ -99,7 +99,7 @@ fn handle_new_window(
     // WebKit tự nạp URL vào webview trả về (cùng cấu hình/kho cookie với cửa sổ mở nó).
     let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
         .window_features(features)
-        .title("Messback – Cuộc gọi")
+        .title(i18n::t("window.call"))
         .min_inner_size(320.0, 240.0)
         .user_agent(USER_AGENT)
         .on_navigation(move |u| nav_allowed(&nav_app, u))
@@ -156,6 +156,7 @@ mod cookies;
 #[cfg(target_os = "macos")]
 mod media;
 mod update;
+mod i18n;
 mod settings;
 #[cfg(target_os = "macos")]
 mod notify;
@@ -401,72 +402,81 @@ fn unique_path(dir: &Path, name: &str, taken: &dyn Fn(&Path) -> bool) -> PathBuf
     p
 }
 
-fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+/// Dựng menu theo ngôn ngữ hiện tại (gọi lại khi đổi ngôn ngữ trong Cài đặt).
+pub(crate) fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use i18n::t;
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let autostart = CheckMenuItem::with_id(
-        app, "autostart", "Mở khi đăng nhập", true, autostart_on, None::<&str>,
+        app, "autostart", t("menu.autostart"), true, autostart_on, None::<&str>,
     )?;
-    app.manage(autostart.clone());
     let app_menu = Submenu::with_items(
         app,
         "Messback",
         true,
         &[
-            &PredefinedMenuItem::about(app, Some("Giới thiệu Messback"), Some(AboutMetadata::default()))?,
-            &MenuItem::with_id(app, "check_update", "Kiểm tra cập nhật…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "settings", "Cài đặt…", true, Some("CmdOrCtrl+,"))?,
+            &PredefinedMenuItem::about(app, Some(t("menu.about")), Some(AboutMetadata::default()))?,
+            &MenuItem::with_id(app, "check_update", t("menu.check_update"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", t("menu.settings"), true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
             &autostart,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::hide(app, Some(t("menu.hide")))?,
+            &PredefinedMenuItem::hide_others(app, Some(t("menu.hide_others")))?,
+            &PredefinedMenuItem::show_all(app, Some(t("menu.show_all")))?,
             &PredefinedMenuItem::separator(app)?,
             // Không dùng PredefinedMenuItem::quit (terminate: thoát ngay, không kịp lưu cookie)
-            &MenuItem::with_id(app, "quit", "Thoát Messback", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", t("menu.quit"), true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let edit = Submenu::with_items(
         app,
-        "Edit",
+        t("menu.edit"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::undo(app, Some(t("menu.undo")))?,
+            &PredefinedMenuItem::redo(app, Some(t("menu.redo")))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::cut(app, Some(t("menu.cut")))?,
+            &PredefinedMenuItem::copy(app, Some(t("menu.copy")))?,
+            &PredefinedMenuItem::paste(app, Some(t("menu.paste")))?,
+            &PredefinedMenuItem::select_all(app, Some(t("menu.select_all")))?,
         ],
     )?;
     let view = Submenu::with_items(
         app,
-        "View",
+        t("menu.view"),
         true,
         &[
-            &MenuItem::with_id(app, "reload", "Tải lại", true, Some("CmdOrCtrl+R"))?,
-            &MenuItem::with_id(app, "home", "Về trang chính", true, Some("CmdOrCtrl+Shift+H"))?,
+            &MenuItem::with_id(app, "reload", t("menu.reload"), true, Some("CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "home", t("menu.home"), true, Some("CmdOrCtrl+Shift+H"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::fullscreen(app, None)?,
+            &PredefinedMenuItem::fullscreen(app, Some(t("menu.fullscreen")))?,
         ],
     )?;
     let window = Submenu::with_items(
         app,
-        "Window",
+        t("menu.window"),
         true,
         &[
-            // Không còn icon thanh menu: mở lại cửa sổ bằng icon Dock (Reopen) hoặc Cmd+0
-            &MenuItem::with_id(app, "show_main", "Cửa sổ Messback", true, Some("CmdOrCtrl+0"))?,
+            // Không có icon thanh menu: mở lại cửa sổ bằng icon Dock (Reopen) hoặc Cmd+0
+            &MenuItem::with_id(app, "show_main", t("menu.show_main"), true, Some("CmdOrCtrl+0"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, Some(t("menu.minimize")))?,
+            &PredefinedMenuItem::maximize(app, Some(t("menu.zoom")))?,
             &PredefinedMenuItem::separator(app)?,
             // performClose: -> CloseRequested -> ẩn cửa sổ (Cmd+W)
-            &PredefinedMenuItem::close_window(app, None)?,
+            &PredefinedMenuItem::close_window(app, Some(t("menu.close")))?,
         ],
     )?;
     Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+}
+
+/// Dựng lại menu (sau khi đổi ngôn ngữ).
+pub(crate) fn rebuild_menu(app: &AppHandle) {
+    match build_menu(app) {
+        Ok(m) => { let _ = app.set_menu(m); }
+        Err(e) => eprintln!("messback: không dựng lại được menu: {e}"),
+    }
 }
 
 fn main() {
@@ -493,7 +503,21 @@ fn main() {
                 let on = al.is_enabled().unwrap_or(false);
                 let _ = if on { al.disable() } else { al.enable() };
                 let now = al.is_enabled().unwrap_or(false);
-                let _ = app.state::<CheckMenuItem<tauri::Wry>>().set_checked(now);
+                // Tìm lại mục theo id (menu có thể đã được dựng lại khi đổi ngôn ngữ)
+                if let Some(item) = app.menu().and_then(|m| m.get("autostart")).and_then(|i| {
+                    // mục nằm trong submenu "Messback"
+                    i.as_check_menuitem().cloned()
+                }) {
+                    let _ = item.set_checked(now);
+                } else if let Some(m) = app.menu() {
+                    for sub in m.items().unwrap_or_default() {
+                        if let Some(s) = sub.as_submenu() {
+                            if let Some(c) = s.get("autostart").and_then(|i| i.as_check_menuitem().cloned()) {
+                                let _ = c.set_checked(now);
+                            }
+                        }
+                    }
+                }
             }
             "reload" => {
                 if let Some(w) = app.get_webview_window("main") {
@@ -628,9 +652,9 @@ fn main() {
                                 .unwrap_or_default();
                             if selftest() { eprintln!("[selftest] DOWNLOAD-DONE success={success} {name}"); }
                             let (title, body) = if success {
-                                ("Đã tải xong", format!("{name} đã lưu vào Downloads"))
+                                (i18n::t("download.done.title"), i18n::tf("download.done.body", &[&name]))
                             } else {
-                                ("Tải file thất bại", name)
+                                (i18n::t("download.failed.title"), name)
                             };
                             notify::show(&dl_handle, title, &body);
                         }

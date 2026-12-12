@@ -2,9 +2,20 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Bản gốc (tiếng Anh); bản dịch nằm trong locales/<lang>.lproj/InfoPlist.strings -->
   <key>NSMicrophoneUsageDescription</key>
-  <string>Messback cần micro để gọi thoại/video và ghi tin nhắn thoại trên Messenger.</string>
+  <string>Messback needs the microphone for voice/video calls and voice messages on Messenger.</string>
   <key>NSCameraUsageDescription</key>
-  <string>Messback cần camera để gọi video trên Messenger.</string>
+  <string>Messback needs the camera for video calls on Messenger.</string>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>vi</string>
+    <string>fr</string>
+  </array>
+  <key>CFBundleAllowMixedLocalizations</key>
+  <true/>
 </dict>
 </plist>

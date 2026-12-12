@@ -1,0 +1,3 @@
+/* Câu hỏi xin quyền của macOS */
+"NSCameraUsageDescription" = "Messback cần camera để gọi video trên Messenger.";
+"NSMicrophoneUsageDescription" = "Messback cần micro để gọi thoại/video và ghi tin nhắn thoại trên Messenger.";
