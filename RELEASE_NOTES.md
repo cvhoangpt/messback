@@ -2,14 +2,16 @@
 
 Ứng dụng Messenger (messenger.com) gọn nhẹ cho Mac, viết bằng Rust + Tauri.
 
-### Có gì mới trong 0.2.1
-- **Cửa sổ Cài đặt** (menu *Messback → Cài đặt…* hoặc **Cmd+,**):
-  - **Cập nhật:** bật/tắt tự kiểm tra bản mới, chọn tần suất (mỗi giờ, 6, 12, 24 giờ hoặc mỗi tuần), nút *Kiểm tra ngay*.
-  - **Thông báo:** xem macOS có đang cho phép thông báo của Messback không, nút xin quyền hoặc mở thẳng *Cài đặt hệ thống → Thông báo → Messback*, nút gửi thông báo thử, công tắc **âm thanh** và **số tin chưa đọc trên Dock**.
-- **Sửa thông báo:** chuyển sang API thông báo hiện đại của macOS. Trạng thái quyền giờ là thật (bản cũ luôn báo "đã cho phép"), banner hiện cả khi Messback đang mở phía trước, bấm vào thông báo sẽ mở cửa sổ Messback.
-- **Lưu ý:** nếu không thấy thông báo tin nhắn, mở Cài đặt (Cmd+,) và làm theo hướng dẫn ở mục Thông báo.
+### Có gì mới trong 0.2.2
+- **Đa ngôn ngữ:** giao diện của app (menu, hộp thoại, thông báo, cửa sổ Cài đặt, câu hỏi xin quyền camera/micro) có **tiếng Việt, tiếng Anh và tiếng Pháp**. Mặc định theo ngôn ngữ macOS; đổi trong *Cài đặt → Chung → Ngôn ngữ*. Nội dung Messenger vẫn theo ngôn ngữ tài khoản Facebook.
+- **Sửa thanh cuộn:** ở các đoạn chat có chủ đề màu, thanh cuộn khung tin nhắn không còn hiện thành dải tím–xanh dày (xảy ra khi macOS hiện thanh cuộn kiểu cũ, ví dụ khi dùng chuột). Messback giờ dùng thanh cuộn mảnh kiểu overlay của macOS.
+- **Spotlight:** các bản build thử nghiệm không còn hiện trong Spotlight (chỉ ảnh hưởng máy build).
 
-Đang dùng 0.2.0? App sẽ tự hỏi cập nhật lên bản này (hoặc vào *Messback → Kiểm tra cập nhật…*).
+### Có gì mới trong 0.2.1
+- Cửa sổ **Cài đặt** (Cmd+,): tuỳ chọn tự kiểm tra cập nhật, trạng thái quyền thông báo thật, nút gửi thông báo thử, công tắc âm thanh và số tin chưa đọc trên Dock.
+- Thông báo dùng API hiện đại của macOS (banner hiện cả khi app ở phía trước, bấm vào mở Messback).
+
+Đang dùng bản cũ hơn? App sẽ tự hỏi cập nhật (hoặc vào *Messback → Kiểm tra cập nhật…*).
 
 ### Tải về
 - **`Messback_*_universal.dmg`**: một file chạy được trên cả **Mac Intel** và **Mac chip Apple (M1/M2/M3/M4…)**.
@@ -19,6 +21,7 @@
 - Giữ đăng nhập sau khi thoát app, kể cả khi Quit từ Dock, đăng xuất hay tắt máy.
 - Gọi thoại và video ngay trong app; camera/micro **chỉ** cấp cho messenger.com.
 - Thông báo macOS, số tin chưa đọc trên icon Dock (bật/tắt trong Cài đặt).
+- Giao diện tiếng Việt, tiếng Anh, tiếng Pháp.
 - Đóng cửa sổ vẫn chạy nền; bấm icon Dock (hoặc Cmd+0) để mở lại. Tuỳ chọn mở cùng macOS.
 - Link ngoài mở bằng trình duyệt; file tải về vào Downloads và được macOS kiểm tra khi mở.
 - **Tự cập nhật:** app tự kiểm tra bản mới theo lịch bạn chọn, hỏi bạn trước khi cài, chỉ cài gói có chữ ký đúng. Kiểm tra thủ công: menu *Messback → Kiểm tra cập nhật…*.
