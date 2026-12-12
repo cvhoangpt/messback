@@ -84,7 +84,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             ~/.cargo/bin
-            src/src-tauri/target
+            src/src-tauri/target.noindex
           key: cargo-${{ runner.os }}-${{ hashFiles('src/src-tauri/Cargo.lock') }}
           restore-keys: cargo-${{ runner.os }}-
 
@@ -119,7 +119,7 @@ jobs:
           fi
 
       - name: Verify, checksums, latest.json
-        working-directory: src/src-tauri/target/universal-apple-darwin/release/bundle
+        working-directory: src/src-tauri/target.noindex/universal-apple-darwin/release/bundle
         run: |
           lipo -info macos/Messback.app/Contents/MacOS/messback
           codesign -v --deep --strict macos/Messback.app

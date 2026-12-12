@@ -1,6 +1,7 @@
 # --- Build (Rust / Tauri) ---
 target/
 src-tauri/target/
+src-tauri/target.noindex/
 # Schema do tauri-build tự sinh lại mỗi lần build
 src-tauri/gen/schemas/
 

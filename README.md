@@ -48,7 +48,7 @@ export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/messback.key.password)
 cargo tauri build --target universal-apple-darwin
 ```
 
-Output: `src-tauri/target/universal-apple-darwin/release/bundle/{macos,dmg}/`.
+Output: `src-tauri/target.noindex/universal-apple-darwin/release/bundle/{macos,dmg}/` (the `.noindex` suffix keeps build copies out of Spotlight).
 
 ## Releasing
 One-time setup: add two repository secrets (*Settings → Secrets and variables → Actions*):

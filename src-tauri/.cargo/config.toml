@@ -1,0 +1,4 @@
+# Build output goes to a folder macOS Spotlight never indexes (name ends in ".noindex"),
+# so test/debug copies of Messback.app do not show up in Spotlight / "Open With".
+[build]
+target-dir = "target.noindex"
