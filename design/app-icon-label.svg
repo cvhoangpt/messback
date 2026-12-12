@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Messback app icon. Lưới macOS: thân 824x824 tại (100,100), bo góc ~186. -->
+  <defs>
+    <linearGradient id="bg" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#3EE6B4"/>
+      <stop offset="0.5" stop-color="#119C9A"/>
+      <stop offset="1" stop-color="#14407E"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E8F4F6"/>
+    </linearGradient>
+    <linearGradient id="dot" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#14A69B"/>
+      <stop offset="1" stop-color="#17508F"/>
+    </linearGradient>
+    <filter id="iconShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="bubbleShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#062A4A" flood-opacity="0.35"/>
+    </filter>
+    <clipPath id="body"><rect x="100" y="100" width="824" height="824" rx="186"/></clipPath>
+  </defs>
+
+  <g filter="url(#iconShadow)">
+    <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#bg)"/>
+  </g>
+  <g clip-path="url(#body)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#sheen)"/>
+  </g>
+  <!-- viền sáng mảnh -->
+  <rect x="101.5" y="101.5" width="821" height="821" rx="184.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.18" stroke-width="3"/>
+
+  <g transform="translate(512 476) scale(0.84) translate(-512 -529)">
+  <!-- Bong bóng sau (tin nhắn đến), đuôi bên trái -->
+  <path d="M 380 236
+           H 556 A 150 150 0 0 1 706 386 V 430 A 150 150 0 0 1 556 580
+           H 400 L 300 640 L 318 562
+           A 150 150 0 0 1 230 430 V 386 A 150 150 0 0 1 380 236 Z"
+        fill="#FFFFFF" fill-opacity="0.38"/>
+
+  <!-- Bong bóng trước (tin nhắn trả lời), đuôi bên phải -->
+  <g filter="url(#bubbleShadow)">
+    <path d="M 474 402
+             H 640 A 158 158 0 0 1 798 560 V 604 A 158 158 0 0 1 706 748
+             L 726 822 L 622 762
+             H 474 A 158 158 0 0 1 316 604 V 560 A 158 158 0 0 1 474 402 Z"
+          fill="url(#front)"/>
+  </g>
+  <!-- ba chấm "đang nhập" -->
+  <circle cx="465" cy="582" r="34" fill="url(#dot)"/>
+  <circle cx="557" cy="582" r="34" fill="url(#dot)" fill-opacity="0.8"/>
+  <circle cx="649" cy="582" r="34" fill="url(#dot)" fill-opacity="0.6"/>
+  </g>
+  <!-- chữ messback -->
+  <text x="517" y="846" text-anchor="middle"
+        font-family="-apple-system, 'SF Pro Rounded', 'SF Pro Display', 'Helvetica Neue', sans-serif"
+        font-size="50" font-weight="500" letter-spacing="11"
+        fill="#FFFFFF" fill-opacity="0.82">messback</text>
+</svg>
