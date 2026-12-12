@@ -2,6 +2,12 @@
 
 Ứng dụng Messenger (messenger.com) gọn nhẹ cho Mac, viết bằng Rust + Tauri.
 
+### Có gì mới trong 0.2.3
+- **Sửa thông báo tin nhắn:** trước đây chỉ có số trên icon Dock mà không có thông báo. Giờ khi có tin mới lúc bạn không xem Messback (cửa sổ đóng/ẩn hoặc đang dùng app khác), Messback hiện thông báo kiểu "Giang đã nhắn tin cho bạn".
+- **Số trên Dock không còn nhấp nháy** giữa 0 và số tin chưa đọc.
+- **Chạy nền ổn định hơn:** Messenger vẫn hoạt động khi cửa sổ bị đóng/ẩn hoặc khi Messback tự mở cùng macOS.
+- **Cửa sổ cuộc gọi** mở giữa màn hình, ngay trên cửa sổ Messback và ở phía trước (trước đây bị đẩy xuống dưới, phải kéo lên).
+
 ### Có gì mới trong 0.2.2
 - **Đa ngôn ngữ:** giao diện của app (menu, hộp thoại, thông báo, cửa sổ Cài đặt, câu hỏi xin quyền camera/micro) có **tiếng Việt, tiếng Anh và tiếng Pháp**. Mặc định theo ngôn ngữ macOS; đổi trong *Cài đặt → Chung → Ngôn ngữ*. Nội dung Messenger vẫn theo ngôn ngữ tài khoản Facebook.
 - **Sửa thanh cuộn:** ở các đoạn chat có chủ đề màu, thanh cuộn khung tin nhắn không còn hiện thành dải tím–xanh dày (xảy ra khi macOS hiện thanh cuộn kiểu cũ, ví dụ khi dùng chuột). Messback giờ dùng thanh cuộn mảnh kiểu overlay của macOS.
