@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "messenger-remote",
+  "description": "Chỉ cho trang messenger.com gọi 2 lệnh notify/set_unread/open_external",
+  "windows": ["main"],
+  "remote": { "urls": ["https://www.messenger.com/*", "https://*.messenger.com/*"] },
+  "permissions": ["allow-notify", "allow-set-unread", "allow-open-external"]
+}

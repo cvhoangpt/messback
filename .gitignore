@@ -1,0 +1,47 @@
+# --- Build (Rust / Tauri) ---
+target/
+src-tauri/target/
+# Schema do tauri-build tự sinh lại mỗi lần build
+src-tauri/gen/schemas/
+
+# --- Gói phát hành ---
+*.app/
+*.dmg
+*.pkg
+*.zip
+
+# --- macOS / editor ---
+.DS_Store
+.AppleDouble
+._*
+.idea/
+.vscode/
+*.swp
+*~
+
+# --- Node (nếu sau này có frontend) ---
+node_modules/
+
+# --- Log / file tạm ---
+*.log
+*.tmp
+
+# --- Dữ liệu đăng nhập WebKit (không bao giờ đưa lên git) ---
+*.binarycookies
+*_tmp_*.dat
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# --- Bí mật, khoá ký, chứng chỉ ---
+.env
+.env.*
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keystore
+
+# Cargo.lock được GIỮ LẠI (ứng dụng, cần build lặp lại được)

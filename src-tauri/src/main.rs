@@ -1,0 +1,679 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use tauri::menu::{
+    AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu,
+};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::DownloadEvent;
+use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
+
+const HOME: &str = "https://www.messenger.com/";
+const USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15";
+const HIDDEN_ARG: &str = "--hidden";
+
+/// Chế độ tự kiểm tra (chỉ bản debug, bật bằng MESSBACK_SELFTEST=1):
+/// không mở trình duyệt / không hiện thông báo thật, chỉ ghi log ra stderr.
+fn selftest() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("MESSBACK_SELFTEST").is_some()
+}
+
+/// Selftest riêng cho việc lưu đăng nhập (MESSBACK_SELFTEST=cookie): tắt lưu tự động
+/// để bài thử tự điều khiển.
+fn cookie_lab_mode() -> bool {
+    selftest() && std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("cookie")
+}
+
+/// Chỉ cho phép tải trong app các trang HTTPS thuộc Messenger/Facebook.
+fn host_allowed(url: &Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
+    }
+    let Some(host) = url.host_str() else { return false };
+    // reCAPTCHA khi đăng nhập
+    if host == "www.google.com" && url.path().starts_with("/recaptcha") {
+        return true;
+    }
+    [
+        "messenger.com", "facebook.com", "fbcdn.net", "fbsbx.com", "meta.com",
+        "recaptcha.net", "www.gstatic.com",
+    ]
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
+/// Chính sách điều hướng chung cho cửa sổ chính và cửa sổ cuộc gọi.
+/// Lưu ý: WKWebView gọi hàm này cho cả main frame lẫn iframe.
+fn nav_allowed(app: &AppHandle, url: &Url) -> bool {
+    let ok = match url.scheme() {
+        _ if host_allowed(url) => true,
+        // about:blank / blob: / data: dùng cho iframe nội bộ và tải file
+        "about" | "blob" | "data" => true,
+        "https" | "http" | "mailto" | "tel" => {
+            open_in_browser(app, url);
+            false
+        }
+        // file:, javascript:, scheme lạ (itms-apps:, fb-messenger:...) -> chặn
+        _ => false,
+    };
+    if selftest() { eprintln!("[selftest] NAV {} {url}", if ok { "ALLOW" } else { "BLOCK" }); }
+    ok
+}
+
+/// window.open được mở thành cửa sổ trong app (cuộc gọi Messenger) chỉ khi là trang
+/// https của messenger.com, hoặc about:blank (popup trống rồi trang tự điều hướng —
+/// điều hướng sau đó vẫn qua nav_allowed). Còn lại -> trình duyệt ngoài.
+fn popup_in_app(url: &Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    url.scheme() == "https"
+        && url.port().is_none()
+        && url.host_str().is_some_and(|h| {
+            let h = h.to_ascii_lowercase();
+            h == "messenger.com" || h.ends_with(".messenger.com")
+        })
+}
+
+/// Xử lý window.open: cửa sổ cuộc gọi trong app hoặc mở trình duyệt ngoài.
+fn handle_new_window(
+    app: &AppHandle,
+    url: Url,
+    features: tauri::webview::NewWindowFeatures,
+) -> tauri::webview::NewWindowResponse<tauri::Wry> {
+    use tauri::webview::NewWindowResponse;
+    if !popup_in_app(&url) {
+        if selftest() { eprintln!("[selftest] NEWWINDOW external {url}"); }
+        open_in_browser(app, &url);
+        return NewWindowResponse::Deny;
+    }
+    static N: AtomicU64 = AtomicU64::new(0);
+    let label = format!("call-{}", N.fetch_add(1, Ordering::SeqCst));
+    let (nav_app, nw_app) = (app.clone(), app.clone());
+    // WebKit tự nạp URL vào webview trả về (cùng cấu hình/kho cookie với cửa sổ mở nó).
+    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::External("about:blank".parse().unwrap()))
+        .window_features(features)
+        .title("Messback – Cuộc gọi")
+        .min_inner_size(320.0, 240.0)
+        .user_agent(USER_AGENT)
+        .on_navigation(move |u| nav_allowed(&nav_app, u))
+        .on_new_window(move |u, f| handle_new_window(&nw_app, u, f))
+        // Dự phòng nếu hook origin (media.rs) không cài được: từ chối hết.
+        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+        .on_document_title_changed(|w, t| {
+            let _ = w.set_title(&format!("Messback – {}", truncate(&t, 80)));
+        })
+        .build();
+    match built {
+        Ok(window) => {
+            if selftest() { eprintln!("[selftest] NEWWINDOW in-app {label} {url}"); }
+            NewWindowResponse::Create { window }
+        }
+        Err(e) => {
+            eprintln!("messback: không tạo được cửa sổ cuộc gọi: {e}");
+            NewWindowResponse::Deny
+        }
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Mở URL bằng trình duyệt mặc định. Chỉ http/https/mailto/tel, giới hạn độ dài
+/// và tối đa 1 lần/giây để trang (hoặc iframe lạ) không thể spam mở tab.
+fn open_in_browser(app: &AppHandle, url: &Url) {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    if !matches!(url.scheme(), "http" | "https" | "mailto" | "tel") || url.as_str().len() > 8192 {
+        return;
+    }
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let prev = LAST.load(Ordering::Relaxed);
+    if now.saturating_sub(prev) < 1000 {
+        if selftest() { eprintln!("[selftest] OPEN-RATELIMITED {url}"); }
+        return;
+    }
+    LAST.store(now, Ordering::Relaxed);
+    if selftest() {
+        eprintln!("[selftest] OPEN {url}");
+        return;
+    }
+    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+}
+
+#[cfg(target_os = "macos")]
+mod cookies;
+#[cfg(target_os = "macos")]
+mod media;
+#[cfg(target_os = "macos")]
+use cookies::persist_session_cookies;
+#[cfg(not(target_os = "macos"))]
+fn persist_session_cookies(_app: &AppHandle) -> usize {
+    0
+}
+
+/// Bài thử lưu đăng nhập (bản debug, MESSBACK_SELFTEST=cookie): tạo session cookie
+/// giống c_user/xs, đổi thành cookie bền, đo thời gian; lần chạy sau kiểm tra còn không.
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn cookie_lab(app: AppHandle) {
+    use std::time::Instant;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(6));
+        let before = cookies::list(&app, "mb_");
+        eprintln!("[selftest] LAB start {before:?}");
+        if std::env::var_os("MESSBACK_CLEAN").is_some() {
+            eprintln!("[selftest] LAB clean {}", cookies::clean_test_cookies(&app));
+            return;
+        }
+        if before.iter().any(|(n, _, s)| n.starts_with("mb_nat") && !*s) {
+            eprintln!("[selftest] LAB RESULT persisted-from-previous-run");
+            return;
+        }
+        let t = Instant::now();
+        eprintln!("[selftest] LAB make ok={}", cookies::make_session_cookies(&app));
+        loop {
+            let v = cookies::list(&app, "mb_nat");
+            if v.len() >= 2 || t.elapsed() > Duration::from_secs(15) {
+                eprintln!("[selftest] LAB visible after {:?}: {v:?}", t.elapsed());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let t = Instant::now();
+        let n = persist_session_cookies(&app);
+        eprintln!("[selftest] LAB persist n={n} in {:?}", t.elapsed());
+        let v = cookies::list(&app, "mb_nat");
+        eprintln!("[selftest] LAB after-persist {v:?}");
+    });
+}
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Đã trả NSTerminateLater cho applicationShouldTerminate:
+static TERMINATE_LATER: AtomicBool = AtomicBool::new(false);
+
+/// Thoát êm: ẩn cửa sổ, lưu cookie, chờ WebKit NetworkProcess ghi xuống đĩa rồi mới thoát.
+/// Thoát đột ngột (app.exit ngay) có thể giết NetworkProcess khi đang ghi
+/// ~/Library/HTTPStorages/<bundle-id>.binarycookies -> mất đăng nhập.
+fn graceful_quit(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.hide();
+    }
+    // Chốt an toàn: nếu luồng chính bị treo (cookies() chờ mãi) vẫn thoát được.
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(6));
+        if selftest() { eprintln!("[selftest] QUIT watchdog"); }
+        std::process::exit(0);
+    });
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let n = persist_session_cookies(&app);
+        // Luôn ép ghi kho cookie xuống đĩa trước khi thoát (cả cookie server vừa đặt).
+        #[cfg(target_os = "macos")]
+        let flushed = cookies::flush_to_disk(&app);
+        #[cfg(not(target_os = "macos"))]
+        let flushed = false;
+        if selftest() { eprintln!("[selftest] QUIT persisted={n} flushed={flushed}"); }
+        std::thread::sleep(Duration::from_millis(if flushed { 300 } else { 1500 }));
+        // Đang chờ trả lời applicationShouldTerminate (NSTerminateLater): AppKit đang ở
+        // vòng lặp modal, app.exit() không có tác dụng -> trả lời YES để NSApp tự thoát.
+        #[cfg(target_os = "macos")]
+        if TERMINATE_LATER.load(Ordering::SeqCst) {
+            let _ = app.run_on_main_thread(|| unsafe {
+                use objc2::runtime::{AnyClass, AnyObject, Bool};
+                let Some(cls) = AnyClass::get(c"NSApplication") else { return };
+                let ns_app: *mut AnyObject = objc2::msg_send![cls, sharedApplication];
+                let _: () = objc2::msg_send![ns_app, replyToApplicationShouldTerminate: Bool::YES];
+            });
+            return;
+        }
+        app.exit(0);
+    });
+}
+
+/// Quit từ Dock, `osascript quit`, Đăng xuất/Tắt máy gửi `terminate:` thẳng tới NSApp:
+/// tao không cài `applicationShouldTerminate:` nên app chết ngay, không qua ExitRequested
+/// -> không kịp lưu cookie. Gắn thêm method này vào app delegate của tao:
+/// trả NSTerminateLater rồi để graceful_quit tự thoát (tao thoát bằng process::exit).
+#[cfg(target_os = "macos")]
+fn hook_should_terminate() {
+    use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
+    unsafe extern "C-unwind" fn should_terminate(
+        _this: *mut AnyObject,
+        _cmd: Sel,
+        _sender: *mut AnyObject,
+    ) -> usize {
+        // NSTerminateNow = 1, NSTerminateLater = 2
+        match APP.get() {
+            Some(app) => {
+                if selftest() { eprintln!("[selftest] SHOULD-TERMINATE"); }
+                // Nếu đang thoát êm sẵn (Cmd+Q) thì luồng thoát sẽ thấy cờ này và trả lời YES;
+                // trường hợp xấu nhất có watchdog.
+                TERMINATE_LATER.store(true, Ordering::SeqCst);
+                graceful_quit(app);
+                2
+            }
+            None => 1,
+        }
+    }
+    let Some(cls) = AnyClass::get(c"TaoAppDelegateParent") else {
+        eprintln!("messback: không tìm thấy app delegate của tao");
+        return;
+    };
+    unsafe {
+        let f: unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize = should_terminate;
+        let imp: Imp = std::mem::transmute(f);
+        objc2::ffi::class_addMethod(
+            cls as *const AnyClass as *mut AnyClass,
+            objc2::sel!(applicationShouldTerminate:),
+            imp,
+            c"Q@:@".as_ptr(),
+        );
+    }
+}
+
+/// Gắn cờ com.apple.quarantine cho file tải về (WebKit ghi file từ tiến trình
+/// NetworkProcess nên LSFileQuarantineEnabled không áp dụng) -> Gatekeeper sẽ kiểm tra
+/// khi mở file .app/.pkg/script nhận qua tin nhắn.
+fn quarantine(path: &Path) {
+    use std::process::Command;
+    let has = Command::new("/usr/bin/xattr")
+        .args(["-p", "com.apple.quarantine"])
+        .arg(path)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if has {
+        return;
+    }
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let _ = Command::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.quarantine", &format!("0081;{ts:x};Messback;")])
+        .arg(path)
+        .status();
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+#[tauri::command]
+fn notify(app: AppHandle, title: String, body: String) {
+    if selftest() {
+        eprintln!("[selftest] NOTIFY {title} | {body}");
+        return;
+    }
+    let _ = app
+        .notification()
+        .builder()
+        .title(truncate(&title, 200))
+        .body(truncate(&body, 1000))
+        .show();
+}
+
+#[tauri::command]
+fn set_unread(app: AppHandle, count: u32) {
+    if selftest() { eprintln!("[selftest] UNREAD {count}"); }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_badge_count(if count > 0 { Some(count as i64) } else { None });
+    }
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_title(if count > 0 { Some(count.to_string()) } else { None::<String> });
+    }
+}
+
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) {
+    if let Ok(u) = Url::parse(&url) {
+        open_in_browser(&app, &u);
+    }
+}
+
+/// Tên file không trùng trong thư mục Downloads (kể cả file đang tải): "a.pdf" -> "a (1).pdf".
+fn unique_path(dir: &Path, name: &str, taken: &dyn Fn(&Path) -> bool) -> PathBuf {
+    let name = Path::new(name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "download".into());
+    let mut p = dir.join(&name);
+    let (stem, ext) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (name.clone(), String::new()),
+    };
+    let mut i = 1;
+    while p.exists() || taken(&p) {
+        p = dir.join(format!("{stem} ({i}){ext}"));
+        i += 1;
+    }
+    p
+}
+
+fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
+    let autostart = CheckMenuItem::with_id(
+        app, "autostart", "Mở khi đăng nhập", true, autostart_on, None::<&str>,
+    )?;
+    app.manage(autostart.clone());
+    let app_menu = Submenu::with_items(
+        app,
+        "Messback",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, Some("Giới thiệu Messback"), Some(AboutMetadata::default()))?,
+            &PredefinedMenuItem::separator(app)?,
+            &autostart,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            // Không dùng PredefinedMenuItem::quit (terminate: thoát ngay, không kịp lưu cookie)
+            &MenuItem::with_id(app, "quit", "Thoát Messback", true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let view = Submenu::with_items(
+        app,
+        "View",
+        true,
+        &[
+            &MenuItem::with_id(app, "reload", "Tải lại", true, Some("CmdOrCtrl+R"))?,
+            &MenuItem::with_id(app, "home", "Về trang chính", true, Some("CmdOrCtrl+Shift+H"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::fullscreen(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, None)?,
+            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            // performClose: -> CloseRequested -> ẩn cửa sổ (Cmd+W)
+            &PredefinedMenuItem::close_window(app, None)?,
+        ],
+    )?;
+    Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN_ARG]),
+        ))
+        .invoke_handler(tauri::generate_handler![notify, set_unread, open_external])
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "autostart" => {
+                let al = app.autolaunch();
+                let on = al.is_enabled().unwrap_or(false);
+                let _ = if on { al.disable() } else { al.enable() };
+                let now = al.is_enabled().unwrap_or(false);
+                let _ = app.state::<CheckMenuItem<tauri::Wry>>().set_checked(now);
+            }
+            "reload" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.eval("location.reload()");
+                }
+            }
+            "home" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.navigate(HOME.parse().unwrap());
+                }
+            }
+            "tray_show" => show_main(app),
+            "quit" | "tray_quit" => graceful_quit(app),
+            _ => {}
+        })
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let _ = APP.set(handle.clone());
+            #[cfg(target_os = "macos")]
+            hook_should_terminate();
+            // Menu cần plugin autostart đã khởi tạo -> tạo trong setup
+            app.set_menu(build_menu(&handle)?)?;
+            let start_hidden = std::env::args().any(|a| a == HIDDEN_ARG);
+
+            let nav_handle = handle.clone();
+            let dl_handle = handle.clone();
+            let nw_handle = handle.clone();
+            let load_handle = handle.clone();
+            // url -> đường dẫn đích, vì DownloadEvent::Finished thường trả path = None
+            let pending: Mutex<HashMap<String, PathBuf>> = Mutex::new(HashMap::new());
+            #[allow(unused_mut)]
+            let mut init = include_str!("inject.js").to_string();
+            // selftest.js chỉ được nhúng vào bản debug
+            #[cfg(debug_assertions)]
+            if selftest() {
+                if !cookie_lab_mode() {
+                    if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("call") {
+                        init.push_str("\nwindow.__MESSBACK_CALL__ = true;\n");
+                    }
+                    if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("login") {
+                        init.push_str("\nwindow.__MESSBACK_LOGIN_ONLY__ = true;\n");
+                    }
+                    init.push_str(include_str!("selftest.js"));
+                }
+            }
+            let main_window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External({
+                #[cfg(debug_assertions)]
+                let home = std::env::var("MESSBACK_HOME").ok().filter(|_| selftest()).unwrap_or(HOME.into());
+                #[cfg(not(debug_assertions))]
+                let home = HOME.to_string();
+                home.parse().unwrap()
+            }))
+                .title("Messback")
+                .inner_size(1100.0, 760.0)
+                .min_inner_size(420.0, 500.0)
+                .visible(!start_hidden)
+                .user_agent(USER_AGENT)
+                .initialization_script(&init)
+                // Mỗi lần tải xong trang (vd. ngay sau khi đăng nhập) -> lưu session cookie
+                .on_page_load(move |_webview, payload| {
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                        && !QUITTING.load(Ordering::SeqCst)
+                        && !cookie_lab_mode()
+                    {
+                        let h = load_handle.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(2));
+                            persist_session_cookies(&h);
+                        });
+                    }
+                })
+                .on_navigation(move |url| nav_allowed(&nav_handle, url))
+                // Dự phòng khi hook origin trong media.rs KHÔNG cài được (Tauri không cho biết
+                // origin): chỉ micro như trước, camera bị từ chối. Bình thường hook xử lý thay.
+                .on_permission_request(move |_webview, kind| {
+                    let res = match kind {
+                        tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+                        _ => tauri::webview::PermissionResponse::Deny,
+                    };
+                    if selftest() { eprintln!("[selftest] PERMISSION(fallback) {kind:?} -> {res:?}"); }
+                    res
+                })
+                // window.open: cửa sổ cuộc gọi messenger.com trong app, còn lại -> trình duyệt
+                .on_new_window(move |url, features| handle_new_window(&nw_handle, url, features))
+                .on_download(move |_webview, event| {
+                    match event {
+                        DownloadEvent::Requested { url, destination } => {
+                            // Chỉ nhận file từ chính trang Messenger (blob/data) hoặc CDN của Meta.
+                            if !(host_allowed(&url) || matches!(url.scheme(), "blob" | "data")) {
+                                if selftest() { eprintln!("[selftest] DOWNLOAD-DENY {url}"); }
+                                return false;
+                            }
+                            let dir = dl_handle
+                                .path()
+                                .download_dir()
+                                .unwrap_or_else(|_| std::env::temp_dir());
+                            let suggested = destination
+                                .file_name()
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .or_else(|| {
+                                    url.path_segments()
+                                        .and_then(|mut s| s.next_back().map(str::to_owned))
+                                })
+                                .unwrap_or_default();
+                            if let Ok(mut m) = pending.lock() {
+                                *destination = unique_path(&dir, &suggested, &|p| m.values().any(|v| v == p));
+                                m.insert(url.to_string(), destination.clone());
+                            } else {
+                                *destination = unique_path(&dir, &suggested, &|_| false);
+                            }
+                            if selftest() { eprintln!("[selftest] DOWNLOAD {url} -> {}", destination.display()); }
+                        }
+                        DownloadEvent::Finished { url, path, success } => {
+                            let saved = pending.lock().ok().and_then(|mut m| m.remove(url.as_str()));
+                            let full = path.or(saved);
+                            if success {
+                                if let Some(p) = full.as_ref().filter(|p| p.is_file()) {
+                                    quarantine(p);
+                                }
+                            }
+                            let name = full
+                                .as_ref()
+                                .and_then(|p| p.file_name())
+                                .map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_default();
+                            if selftest() { eprintln!("[selftest] DOWNLOAD-DONE success={success} {name}"); }
+                            let (title, body) = if success {
+                                ("Đã tải xong", format!("{name} đã lưu vào Downloads"))
+                            } else {
+                                ("Tải file thất bại", name)
+                            };
+                            let _ = dl_handle
+                                .notification()
+                                .builder()
+                                .title(title)
+                                .body(body)
+                                .show();
+                        }
+                        _ => {}
+                    }
+                    true
+                })
+                .build()?;
+            #[cfg(target_os = "macos")]
+            media::install(&main_window);
+
+            // Định kỳ lưu session cookie (phòng khi bị Force Quit / tắt máy / Quit từ Dock)
+            let bg = handle.clone();
+            if !cookie_lab_mode() {
+                std::thread::spawn(move || {
+                    let mut tick: u32 = 0;
+                    loop {
+                        std::thread::sleep(Duration::from_secs(if selftest() { 5 } else { 15 }));
+                        if QUITTING.load(Ordering::SeqCst) { break; }
+                        persist_session_cookies(&bg);
+                        // ~2 phút ép ghi đĩa 1 lần: cookie server mới đặt/xoay vòng (xs...) không
+                        // mất khi Force Quit / mất điện.
+                        tick = tick.wrapping_add(1);
+                        #[cfg(target_os = "macos")]
+                        if tick.is_multiple_of(8) {
+                            cookies::flush_to_disk(&bg);
+                        }
+                    }
+                });
+            }
+            // Selftest: tự gọi đường thoát của Cmd+Q / menu tray sau N giây
+            #[cfg(debug_assertions)]
+            if let Some(secs) = std::env::var("MESSBACK_AUTOQUIT").ok().filter(|_| selftest()).and_then(|v| v.parse().ok()) {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(secs));
+                    eprintln!("[selftest] AUTOQUIT");
+                    graceful_quit(&h);
+                });
+            }
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            if cookie_lab_mode() {
+                cookie_lab(handle.clone());
+            }
+
+            // Biểu tượng trên thanh menu
+            let tray_menu = Menu::with_items(
+                app,
+                &[
+                    &MenuItem::with_id(app, "tray_show", "Mở Messback", true, None::<&str>)?,
+                    &PredefinedMenuItem::separator(app)?,
+                    &MenuItem::with_id(app, "tray_quit", "Thoát", true, None::<&str>)?,
+                ],
+            )?;
+            TrayIconBuilder::with_id("main")
+                .icon_templated(tauri::include_image!("icons/tray.png"))
+                .tooltip("Messback")
+                .menu(&tray_menu)
+                .show_menu_on_left_click(false)
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        show_main(tray.app_handle());
+                    }
+                })
+                .build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if selftest() {
+                if let WindowEvent::Destroyed = event { eprintln!("[selftest] WINDOW-DESTROYED {}", window.label()); }
+            }
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                // Cửa sổ cuộc gọi: đóng thật (kết thúc cuộc gọi)
+                if window.label() != "main" {
+                    return;
+                }
+                // Cửa sổ chính, Cmd+W / nút đỏ: ẩn và chạy ngầm
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| match event {
+            // Bấm biểu tượng Dock khi cửa sổ đang ẩn
+            RunEvent::Reopen { .. } => show_main(app),
+            // Mọi yêu cầu thoát chưa qua graceful_quit -> chặn lại, thoát êm
+            RunEvent::ExitRequested { api, .. } if !QUITTING.load(Ordering::SeqCst) => {
+                api.prevent_exit();
+                graceful_quit(app);
+            }
+            _ => {}
+        });
+}
