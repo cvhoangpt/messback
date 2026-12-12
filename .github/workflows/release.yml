@@ -43,13 +43,24 @@ jobs:
             echo "::error::Tag $TAG does not match version $VERSION in tauri.conf.json"; exit 1
           fi
 
-      - name: Check signing secrets
+      # Secrets pasted into the GitHub UI often carry a trailing newline/space, which
+      # breaks minisign ("wrong password"). Strip all whitespace, mask, export for later steps.
+      - name: Prepare signing secrets
         env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_PW: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
+          KEY=$(printf '%s' "$RAW_KEY" | tr -d ' \t\r\n')
+          PW=$(printf '%s' "$RAW_PW" | tr -d ' \t\r\n')
           if [ -z "$KEY" ]; then
             echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY (see README > Releasing)"; exit 1
           fi
+          echo "::add-mask::$KEY"
+          [ -n "$PW" ] && echo "::add-mask::$PW"
+          {
+            echo "TAURI_SIGNING_PRIVATE_KEY=$KEY"
+            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$PW"
+          } >> "$GITHUB_ENV"
 
       - name: Rust toolchain
         run: |
@@ -69,14 +80,34 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       - name: Install tauri-cli
-        run: command -v cargo-tauri || cargo install tauri-cli --version "^2" --locked
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -q "^tauri-cli 2.13.0$"; then
+            cargo install tauri-cli --version "=2.13.0" --locked --force
+          fi
+          cargo tauri --version
+
+      # Fail fast with a clear message if the key/password secrets are wrong
+      # (signs a throwaway file; never prints the secrets).
+      - name: Validate signing key
+        run: |
+          echo probe > "$RUNNER_TEMP/probe.txt"
+          if ! cargo tauri signer sign "$RUNNER_TEMP/probe.txt" > "$RUNNER_TEMP/sign.log" 2>&1; then
+            sed -E 's/[A-Za-z0-9+\/=]{40,}/<redacted>/g' "$RUNNER_TEMP/sign.log" | tail -5 | while IFS= read -r l; do echo "::error title=Signing key::$l"; done
+            echo "::error title=Signing key::The TAURI_SIGNING_PRIVATE_KEY / _PASSWORD secrets do not work (wrong key or password). Re-paste them with pbcopy < ~/.tauri/messback.key and pbcopy < ~/.tauri/messback.key.password."
+            exit 1
+          fi
+          echo "signing key OK"
 
       - name: Build universal app, dmg and signed updater package
         working-directory: src/src-tauri
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: cargo tauri build --target universal-apple-darwin
+        run: |
+          set -o pipefail
+          if ! cargo tauri build --target universal-apple-darwin 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            # Surface the error lines as annotations (readable on the run page / API).
+            grep -iE "error|failed|panicked" "$RUNNER_TEMP/build.log" | grep -v "^warning" | tail -15 \
+              | sed -E 's/[A-Za-z0-9+\/=]{60,}/<redacted>/g' | while IFS= read -r l; do echo "::error title=Build::$l"; done
+            exit 1
+          fi
 
       - name: Verify, checksums, latest.json
         working-directory: src/src-tauri/target/universal-apple-darwin/release/bundle
