@@ -9,7 +9,6 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::menu::{
     AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu,
 };
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
@@ -332,9 +331,6 @@ fn set_unread(app: AppHandle, count: u32) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_badge_count(if count > 0 { Some(count as i64) } else { None });
     }
-    if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_title(if count > 0 { Some(count.to_string()) } else { None::<String> });
-    }
 }
 
 #[tauri::command]
@@ -417,6 +413,9 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "Window",
         true,
         &[
+            // Không còn icon thanh menu: mở lại cửa sổ bằng icon Dock (Reopen) hoặc Cmd+0
+            &MenuItem::with_id(app, "show_main", "Cửa sổ Messback", true, Some("CmdOrCtrl+0"))?,
+            &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
             &PredefinedMenuItem::separator(app)?,
@@ -454,8 +453,8 @@ fn main() {
                     let _ = w.navigate(HOME.parse().unwrap());
                 }
             }
-            "tray_show" => show_main(app),
-            "quit" | "tray_quit" => graceful_quit(app),
+            "show_main" => show_main(app),
+            "quit" => graceful_quit(app),
             _ => {}
         })
         .setup(|app| {
@@ -608,7 +607,7 @@ fn main() {
                     }
                 });
             }
-            // Selftest: tự gọi đường thoát của Cmd+Q / menu tray sau N giây
+            // Selftest: tự gọi đường thoát của Cmd+Q sau N giây
             #[cfg(debug_assertions)]
             if let Some(secs) = std::env::var("MESSBACK_AUTOQUIT").ok().filter(|_| selftest()).and_then(|v| v.parse().ok()) {
                 let h = handle.clone();
@@ -623,31 +622,6 @@ fn main() {
                 cookie_lab(handle.clone());
             }
 
-            // Biểu tượng trên thanh menu
-            let tray_menu = Menu::with_items(
-                app,
-                &[
-                    &MenuItem::with_id(app, "tray_show", "Mở Messback", true, None::<&str>)?,
-                    &PredefinedMenuItem::separator(app)?,
-                    &MenuItem::with_id(app, "tray_quit", "Thoát", true, None::<&str>)?,
-                ],
-            )?;
-            TrayIconBuilder::with_id("main")
-                .icon_templated(tauri::include_image!("icons/tray.png"))
-                .tooltip("Messback")
-                .menu(&tray_menu)
-                .show_menu_on_left_click(false)
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main(tray.app_handle());
-                    }
-                })
-                .build(app)?;
             Ok(())
         })
         .on_window_event(|window, event| {

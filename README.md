@@ -4,9 +4,9 @@
 
 ## Tính năng
 - Giữ đăng nhập sau khi thoát app (kể cả khi Quit từ Dock, đăng xuất hay tắt máy).
-- Thông báo macOS, số tin chưa đọc trên Dock và thanh menu.
+- Thông báo macOS, số tin chưa đọc trên icon Dock (không có icon trên thanh menu).
 - Gọi thoại / video: camera và micro **chỉ** được cấp cho `https://*.messenger.com`; mọi origin khác bị từ chối.
-- Chạy nền khi đóng cửa sổ, tuỳ chọn mở khi đăng nhập máy.
+- Chạy nền khi đóng cửa sổ; bấm icon Dock hoặc Cmd+0 để mở lại. Tuỳ chọn mở khi đăng nhập máy.
 - Link ngoài mở bằng trình duyệt mặc định; file tải về vào Downloads và được gắn cờ quarantine.
 
 ## Bảo mật
