@@ -2,6 +2,12 @@
 
 Ứng dụng Messenger (messenger.com) gọn nhẹ cho Mac, viết bằng Rust + Tauri.
 
+### Có gì mới trong 0.2.4
+- **Số tin chưa đọc trên Dock mất đúng lúc:** đọc xong (mở đoạn chat) là số trên Dock về 0 (bản 0.2.3 bị kẹt số).
+- **Thông báo cho mọi tin mới:** mỗi khi có tin mới lúc bạn không xem Messback, có thông báo kiểu "Giang đã nhắn tin cho bạn" — kể cả tin trong đoạn chat vốn đã có tin chưa đọc.
+- **Báo tin chưa đọc khi mở app:** mở Messback (hoặc tự mở cùng macOS) mà đã có tin chưa đọc thì có một thông báo "Bạn có n đoạn chat chưa đọc", số trên Dock hiện ngay.
+- Messback nhận biết chính xác hơn khi nào bạn không xem app (cửa sổ đóng/ẩn, đang dùng app khác).
+
 ### Có gì mới trong 0.2.3
 - **Sửa thông báo tin nhắn:** trước đây chỉ có số trên icon Dock mà không có thông báo. Giờ khi có tin mới lúc bạn không xem Messback (cửa sổ đóng/ẩn hoặc đang dùng app khác), Messback hiện thông báo kiểu "Giang đã nhắn tin cho bạn".
 - **Số trên Dock không còn nhấp nháy** giữa 0 và số tin chưa đọc.
