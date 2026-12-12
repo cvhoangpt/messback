@@ -285,6 +285,42 @@ fn prefer_overlay_scrollbars() {
     }
 }
 
+/// Giữ trang Messenger chạy ổn định khi cửa sổ bị ẩn (đóng bằng nút đỏ / mở cùng macOS).
+///
+/// Mặc định WebKit tạm dừng tiến trình trang ẩn và tăng dần độ trễ hẹn giờ JS lên nhiều phút;
+/// với ứng dụng nhắn tin, việc đó làm tin mới/ thông báo đến trễ hoặc không đến. Tắt hai cơ chế
+/// đó, vẫn giữ mức hạn chế hẹn giờ cơ bản (~1 giây) khi ẩn để tiết kiệm pin. Dùng SPI của
+/// WKPreferences nếu có (respondsToSelector), không có thì bỏ qua.
+#[cfg(target_os = "macos")]
+fn keep_running_when_hidden(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|pv| unsafe {
+        use objc2::runtime::{AnyObject, Bool, Sel};
+        let wk = pv.inner() as *mut AnyObject;
+        let cfg: *mut AnyObject = objc2::msg_send![wk, configuration];
+        let prefs: *mut AnyObject = objc2::msg_send![cfg, preferences];
+        if prefs.is_null() {
+            return;
+        }
+        let calls: [(&std::ffi::CStr, bool); 2] = [
+            (c"_setPageVisibilityBasedProcessSuppressionEnabled:", false),
+            (c"_setHiddenPageDOMTimerThrottlingAutoIncreases:", false),
+        ];
+        for (name, value) in calls {
+            let sel = Sel::register(name);
+            let ok: bool = objc2::msg_send![prefs, respondsToSelector: sel];
+            if ok {
+                // Selector động -> gọi objc_msgSend với chữ ký (id, SEL, BOOL)
+                let f: unsafe extern "C-unwind" fn(*mut AnyObject, Sel, Bool) =
+                    std::mem::transmute(objc2::ffi::objc_msgSend as unsafe extern "C-unwind" fn());
+                f(prefs, sel, Bool::new(value));
+            }
+            if selftest() {
+                eprintln!("[selftest] WEBKIT {} = {value} ({})", name.to_string_lossy(), if ok { "applied" } else { "unsupported" });
+            }
+        }
+    });
+}
+
 /// Quit từ Dock, `osascript quit`, Đăng xuất/Tắt máy gửi `terminate:` thẳng tới NSApp:
 /// tao không cài `applicationShouldTerminate:` nên app chết ngay, không qua ExitRequested
 /// -> không kịp lưu cookie. Gắn thêm method này vào app delegate của tao:
@@ -559,16 +595,17 @@ fn main() {
             let mut init = include_str!("inject.js").to_string();
             // selftest.js chỉ được nhúng vào bản debug
             #[cfg(debug_assertions)]
-            if selftest() {
-                if !cookie_lab_mode() {
-                    if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("call") {
-                        init.push_str("\nwindow.__MESSBACK_CALL__ = true;\n");
-                    }
-                    if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("login") {
-                        init.push_str("\nwindow.__MESSBACK_LOGIN_ONLY__ = true;\n");
-                    }
-                    init.push_str(include_str!("selftest.js"));
+            if selftest() && !cookie_lab_mode() {
+                if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("notify") {
+                    init.push_str("\nwindow.__MESSBACK_NOTIFYTEST__ = true;\n");
                 }
+                if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("call") {
+                    init.push_str("\nwindow.__MESSBACK_CALL__ = true;\n");
+                }
+                if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("login") {
+                    init.push_str("\nwindow.__MESSBACK_LOGIN_ONLY__ = true;\n");
+                }
+                init.push_str(include_str!("selftest.js"));
             }
             let main_window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External({
                 #[cfg(debug_assertions)]
@@ -665,6 +702,8 @@ fn main() {
                 .build()?;
             #[cfg(target_os = "macos")]
             media::install(&main_window);
+            #[cfg(target_os = "macos")]
+            keep_running_when_hidden(&main_window);
             // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
             update::start_background(&handle);
             #[cfg(debug_assertions)]

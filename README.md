@@ -13,7 +13,9 @@ the first launch: open **System Settings → Privacy & Security** and click **Op
 ## Features
 - Stays signed in across restarts, including Quit from the Dock, log out and shutdown.
 - Voice and video calls in-app; camera and microphone are granted **only** to `https://*.messenger.com`.
-- Native notifications and an unread badge on the Dock icon (no menu-bar icon).
+- Native notifications and an unread badge on the Dock icon (no menu-bar icon). Messenger relies on Web Push,
+  which an embedded WebView doesn't have, so Messback raises its own notification ("X messaged you") when the
+  unread count goes up while you're not looking at the app; the page keeps running when the window is hidden.
 - Keeps running when the window is closed; click the Dock icon or press Cmd+0 to bring it back.
   Optional launch at login.
 - External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
@@ -73,7 +75,9 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `login`: reports whether the page is signed in.
 - `cookie`: session-cookie persistence (use with `MESSBACK_HOME=about:blank`).
 - `settings`: opens the Settings window and exercises its commands (results in the log).
+- `notify`: simulates an incoming message while the window is hidden and checks a notification is sent.
 - `update`: checks for an update after 5 s and installs it without asking (use a test build whose
   updater endpoint points to a local server).
 
-Self-test code is not compiled into release builds.
+Self-test code is not compiled into release builds. The unread-count/notification logic of `src/inject.js`
+also has a Node test: `node src-tauri/tests-js/inject_test.js src-tauri/src/inject.js`.

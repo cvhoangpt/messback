@@ -1,5 +1,25 @@
 // CHỈ dùng cho bản debug với MESSBACK_SELFTEST=1. Không có trong bản release.
 ;(function () {
+  // MESSBACK_SELFTEST=notify: giả lập tin mới (đổi tiêu đề như Messenger) khi app đang ẩn,
+  // kiểm tra thông báo dự phòng đi tới macOS.
+  if (window.__MESSBACK_NOTIFYTEST__) {
+    if (window.top === window) window.__TAURI_INTERNALS__.invoke("notify", { title: "SELFTEST", body: "NOTIFYTEST-START " + location.hostname });
+    if (location.hostname !== "www.messenger.com" || window.top !== window) return;
+    setTimeout(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const lock = Object.getOwnPropertyDescriptor(Document.prototype, "title");
+      let fake = "(99) Messenger";
+      Object.defineProperty(document, "title", { configurable: true, get: () => fake, set: () => {} });
+      const t = document.querySelector("title"); const kick = () => { if (t) t.textContent = t.textContent; };
+      window.__TAURI_INTERNALS__.invoke("notify", { title: "SELFTEST", body: "NOTIFYTEST-RUN title=" + document.title.length + " hidden=" + document.hidden + " focus=" + document.hasFocus() });
+      kick(); await sleep(1600);
+      for (let i = 0; i < 4; i++) { fake = "Người thử nghiệm đã nhắn tin cho bạn"; kick(); await sleep(700); fake = "(99) Messenger"; kick(); await sleep(700); }
+      await sleep(4000);
+      Object.defineProperty(document, "title", lock);
+      window.__TAURI_INTERNALS__.invoke("notify", { title: "SELFTEST", body: "NOTIFYTEST-DONE hidden=" + document.hidden + " focus=" + document.hasFocus() });
+    }, 20000);
+    return;
+  }
   // MESSBACK_SELFTEST=call: thử cửa sổ cuộc gọi + quyền camera
   if (window.__MESSBACK_CALL__) {
     const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a);
