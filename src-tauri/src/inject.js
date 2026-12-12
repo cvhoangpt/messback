@@ -83,6 +83,11 @@
   const ALT_WINDOW = 4000;     // tiêu đề luân phiên đổi lại trong khoảng này
   const EPISODE_END = 8000;    // không còn luân phiên trong khoảng này -> hết đợt
   const NOTIFY_GAP = 8000;
+  // Lúc trang mới tải: tin chưa đọc có sẵn do app báo tổng hợp một lần ("Bạn có n đoạn
+  // chat chưa đọc"), nên trong khoảng này không báo theo số tăng / tiêu đề luân phiên.
+  const SETTLE = 25000;
+  const loadedAt = Date.now();
+  const settling = () => Date.now() - loadedAt < SETTLE;
   // Không đang xem app: theo cửa sổ thật từ phía app (window.__messbackAway) HOẶC theo WebKit.
   const away = () => window.__messbackAway === true || document.hidden || !document.hasFocus();
 
@@ -96,6 +101,7 @@
 
   const notifyOnce = (title, body) => {
     const now = Date.now();
+    if (settling()) return;
     if (now - lastPageNotification < NOTIFY_GAP) return;  // trang đã tự thông báo
     if (now - lastNotify < NOTIFY_GAP) return;
     lastNotify = now;

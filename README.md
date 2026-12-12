@@ -15,7 +15,8 @@ the first launch: open **System Settings → Privacy & Security** and click **Op
 - Voice and video calls in-app; camera and microphone are granted **only** to `https://*.messenger.com`.
 - Native notifications and an unread badge on the Dock icon (no menu-bar icon). Messenger relies on Web Push,
   which an embedded WebView doesn't have, so Messback raises its own notification ("X messaged you") when the
-  unread count goes up while you're not looking at the app; the page keeps running when the window is hidden.
+  unread count goes up while you're not looking at the app (and, when the app opens with unread chats already
+waiting, one summary such as "You have 3 unread chats"); the page keeps running when the window is hidden.
 - Keeps running when the window is closed; click the Dock icon or press Cmd+0 to bring it back.
   Optional launch at login.
 - External links open in your default browser; downloads go to `~/Downloads` and are quarantined.

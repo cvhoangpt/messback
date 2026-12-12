@@ -175,6 +175,9 @@ static STRINGS: &[(&str, &str, &str, &str)] = &[
     ("download.failed.title", "Tải file thất bại", "Download failed", "Échec du téléchargement"),
     // --- Thông báo thử ---
     ("notify.test", "Đây là thông báo thử. Thông báo đang hoạt động!", "This is a test notification. Notifications are working!", "Ceci est une notification de test. Les notifications fonctionnent !"),
+    // --- Tin chưa đọc lúc mở app ---
+    ("notify.unread_on_launch_one", "Bạn có 1 đoạn chat chưa đọc", "You have 1 unread chat", "Vous avez 1 conversation non lue"),
+    ("notify.unread_on_launch", "Bạn có {0} đoạn chat chưa đọc", "You have {0} unread chats", "Vous avez {0} conversations non lues"),
     // --- Cập nhật ---
     ("update.latest", "Bạn đang dùng bản mới nhất ({0}).", "You’re on the latest version ({0}).", "Vous utilisez la dernière version ({0})."),
     ("update.check_failed.title", "Không kiểm tra được cập nhật", "Couldn’t check for updates", "Impossible de rechercher des mises à jour"),

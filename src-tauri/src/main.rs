@@ -464,6 +464,34 @@ fn set_unread(app: AppHandle, count: u32) {
     if selftest() { eprintln!("[selftest] UNREAD {count}"); }
     UNREAD.store(count, Ordering::SeqCst);
     apply_badge(&app);
+    launch_summary(&app, count);
+}
+
+/// Mở app mà đã có tin chưa đọc từ trước: báo một lần "Bạn có n đoạn chat chưa đọc".
+/// Chỉ xét trong LAUNCH_WINDOW kể từ lần đầu trang báo số đếm (trang vừa tải xong);
+/// sau đó việc báo tin mới do inject.js lo (inject.js tự im lặng trong lúc này để không trùng).
+fn launch_summary(app: &AppHandle, count: u32) {
+    use std::sync::atomic::AtomicBool;
+    use std::time::Instant;
+    const LAUNCH_WINDOW: Duration = Duration::from_secs(45);
+    static FIRST_REPORT: OnceLock<Instant> = OnceLock::new();
+    static DONE: AtomicBool = AtomicBool::new(false);
+    let first = *FIRST_REPORT.get_or_init(Instant::now);
+    if count == 0 || DONE.load(Ordering::SeqCst) {
+        return;
+    }
+    if first.elapsed() > LAUNCH_WINDOW {
+        DONE.store(true, Ordering::SeqCst);
+        return;
+    }
+    DONE.store(true, Ordering::SeqCst);
+    let n = count.to_string();
+    let body = if count == 1 {
+        i18n::t("notify.unread_on_launch_one").to_string()
+    } else {
+        i18n::tf("notify.unread_on_launch", &[&n])
+    };
+    notify::show(app, "Messback", &body);
 }
 
 /// Số tin chưa đọc gần nhất (để bật lại số đếm Dock ngay khi đổi cài đặt).

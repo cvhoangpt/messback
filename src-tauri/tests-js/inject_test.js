@@ -27,6 +27,15 @@ const check = (name, cond, extra = "") => { console.log((cond ? "PASS " : "FAIL 
 const reset = async () => { back(); await step("Messenger"); await sleep(9000); calls.length = 0; };
 
 (async () => {
+  // 0) mở app khi đã có tin chưa đọc: trang KHÔNG tự báo (app báo tổng hợp một lần),
+  //    số Dock vẫn cập nhật ngay
+  away();
+  await step("Messenger", 100);
+  await step("(3) Messenger", 100); await alternate("Giang đã nhắn tin cho bạn", "(3) Messenger", 2); await sleep(4500);
+  check("0 startup: badge set, page stays quiet (app sends summary)", notifs().length === 0 && unread().join() === "0,3", JSON.stringify(notifs()) + " " + unread().join());
+  back(); await step("Messenger");
+  await sleep(Math.max(0, 25500 - 4500 - 2900));   // hết khoảng khởi động 25 s
+  calls.length = 0;
   await step("Messenger");
 
   // 1) đang xem app: không thông báo
