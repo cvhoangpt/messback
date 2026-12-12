@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notif-open-system-settings"
+description = "Enables the notif_open_system_settings command without any pre-configured scope."
+commands.allow = ["notif_open_system_settings"]
+
+[[permission]]
+identifier = "deny-notif-open-system-settings"
+description = "Denies the notif_open_system_settings command without any pre-configured scope."
+commands.deny = ["notif_open_system_settings"]

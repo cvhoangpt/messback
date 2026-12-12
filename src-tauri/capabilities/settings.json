@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings-local",
+  "description": "Cửa sổ Cài đặt (trang cục bộ trong app, không có remote URL): đọc/lưu cài đặt, kiểm tra cập nhật, quyền thông báo.",
+  "windows": ["settings"],
+  "permissions": [
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-update-check-now",
+    "allow-notif-status",
+    "allow-notif-request",
+    "allow-notif-test",
+    "allow-notif-open-system-settings"
+  ]
+}

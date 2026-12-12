@@ -17,12 +17,20 @@ the first launch: open **System Settings → Privacy & Security** and click **Op
 - Keeps running when the window is closed; click the Dock icon or press Cmd+0 to bring it back.
   Optional launch at login.
 - External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
-- **Automatic updates**: checks GitHub Releases on launch and every 6 hours, asks before installing,
+- **Automatic updates**: checks GitHub Releases on launch and on a schedule, asks before installing,
   and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
+- **Settings window** (*Messback → Cài đặt…*, Cmd+,): turn automatic update checks on/off and pick the
+  interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
+  request permission or jump to *System Settings → Notifications → Messback*, and send a test notification.
+  Settings are stored in `~/Library/Application Support/com.cvh.messback/settings.json`.
+- Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
+  clicking one opens Messback).
 
 ## Security
 - The web page can call only three app commands: `notify`, `set_unread`, `open_external`
-  (see `src-tauri/capabilities/`). Updater, dialogs, file system and shell are not exposed to it.
+  (see `src-tauri/capabilities/`). Updater, dialogs, settings, file system and shell are not exposed to it.
+- The Settings window is a local page with its own capability (`settings-local`, no remote URLs); each of
+  its commands also re-checks that the caller is the Settings window.
 - In-app navigation is limited to HTTPS Messenger/Meta pages; anything else opens in the browser or is blocked.
 - Updates are verified with a minisign public key embedded in `src-tauri/tauri.conf.json`;
   a tampered or unsigned package is rejected.
@@ -60,6 +68,7 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `call`: call windows and origin-checked camera/microphone access.
 - `login`: reports whether the page is signed in.
 - `cookie`: session-cookie persistence (use with `MESSBACK_HOME=about:blank`).
+- `settings`: opens the Settings window and exercises its commands (results in the log).
 - `update`: checks for an update after 5 s and installs it without asking (use a test build whose
   updater endpoint points to a local server).
 

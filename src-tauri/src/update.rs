@@ -12,13 +12,13 @@ use std::time::Duration;
 
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{persist_session_cookies, selftest, show_main, truncate, QUITTING};
 
 const FIRST_CHECK: Duration = Duration::from_secs(20);
-const INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
+/// Vòng nền thức dậy mỗi phút để làm theo cài đặt mới ngay (bật/tắt, đổi tần suất).
+const TICK: Duration = Duration::from_secs(60);
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 static DECLINED: Mutex<Option<String>> = Mutex::new(None);
@@ -28,19 +28,26 @@ fn auto_accept() -> bool {
     cfg!(debug_assertions) && std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("update")
 }
 
-/// Kiểm tra lúc mở app (sau FIRST_CHECK) và định kỳ mỗi INTERVAL.
+/// Kiểm tra lúc mở app (sau FIRST_CHECK) rồi định kỳ theo cài đặt
+/// (Cài đặt → Cập nhật: bật/tắt, mỗi 1/6/12/24 giờ hoặc 1 tuần).
 pub fn start_background(app: &AppHandle) {
     if selftest() && !auto_accept() {
         return;
     }
     let app = app.clone();
     if selftest() { eprintln!("[selftest] UPDATE background started"); }
-    // Luồng riêng ngủ bằng std::thread::sleep, mỗi lượt chạy check() trên async runtime.
     std::thread::spawn(move || {
         std::thread::sleep(if auto_accept() { Duration::from_secs(5) } else { FIRST_CHECK });
+        let mut last: Option<std::time::Instant> = None;
         loop {
-            tauri::async_runtime::block_on(check(&app, false));
-            std::thread::sleep(INTERVAL);
+            let s = crate::settings::get();
+            let every = Duration::from_secs(u64::from(s.update_interval_hours) * 3600);
+            let due = last.is_none_or(|t| t.elapsed() >= every);
+            if (s.auto_update || auto_accept()) && due {
+                tauri::async_runtime::block_on(check(&app, false));
+                last = Some(std::time::Instant::now());
+            }
+            std::thread::sleep(TICK);
         }
     });
 }
@@ -140,12 +147,7 @@ fn ask(app: AppHandle, update: Update) {
 }
 
 async fn install(app: AppHandle, update: Update) {
-    let _ = app
-        .notification()
-        .builder()
-        .title("Đang cập nhật Messback")
-        .body(format!("Đang tải bản {}…", update.version))
-        .show();
+    crate::notify::show(&app, "Đang cập nhật Messback", &format!("Đang tải bản {}…", update.version));
     // Tải + kiểm chữ ký (minisign, public key trong tauri.conf.json) + thay app.
     match update.download_and_install(|_, _| {}, || {}).await {
         Ok(()) => {

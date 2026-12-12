@@ -12,7 +12,6 @@ use tauri::menu::{
 use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 const HOME: &str = "https://www.messenger.com/";
@@ -157,6 +156,20 @@ mod cookies;
 #[cfg(target_os = "macos")]
 mod media;
 mod update;
+mod settings;
+#[cfg(target_os = "macos")]
+mod notify;
+/// Ngoài macOS: dùng thẳng plugin thông báo.
+#[cfg(not(target_os = "macos"))]
+mod notify {
+    use tauri_plugin_notification::NotificationExt;
+    pub fn show(app: &tauri::AppHandle, title: &str, body: &str) {
+        let _ = app.notification().builder().title(title).body(body).show();
+    }
+    pub fn init(_: bool) {}
+    pub fn status() -> &'static str { "unavailable" }
+    pub fn request() -> bool { false }
+}
 #[cfg(target_os = "macos")]
 use cookies::persist_session_cookies;
 #[cfg(not(target_os = "macos"))]
@@ -314,16 +327,7 @@ fn truncate(s: &str, max: usize) -> String {
 
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) {
-    if selftest() {
-        eprintln!("[selftest] NOTIFY {title} | {body}");
-        return;
-    }
-    let _ = app
-        .notification()
-        .builder()
-        .title(truncate(&title, 200))
-        .body(truncate(&body, 1000))
-        .show();
+    notify::show(&app, &title, &body);
 }
 
 #[tauri::command]
@@ -374,6 +378,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &PredefinedMenuItem::about(app, Some("Giới thiệu Messback"), Some(AboutMetadata::default()))?,
             &MenuItem::with_id(app, "check_update", "Kiểm tra cập nhật…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", "Cài đặt…", true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
             &autostart,
             &PredefinedMenuItem::separator(app)?,
@@ -438,7 +443,14 @@ fn main() {
             MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN_ARG]),
         ))
-        .invoke_handler(tauri::generate_handler![notify, set_unread, open_external])
+        .invoke_handler(tauri::generate_handler![
+            // trang messenger.com (capability messenger-remote)
+            notify, set_unread, open_external,
+            // chỉ cửa sổ Cài đặt (capability settings-local)
+            settings::settings_get, settings::settings_set, settings::update_check_now,
+            settings::notif_status, settings::notif_request, settings::notif_test,
+            settings::notif_open_system_settings,
+        ])
         .on_menu_event(|app, event| match event.id().as_ref() {
             "autostart" => {
                 let al = app.autolaunch();
@@ -459,12 +471,16 @@ fn main() {
             }
             "show_main" => show_main(app),
             "check_update" => update::check_manual(app),
+            "settings" => settings::open(app),
             "quit" => graceful_quit(app),
             _ => {}
         })
         .setup(|app| {
             let handle = app.handle().clone();
             let _ = APP.set(handle.clone());
+            settings::load(&handle);
+            // Thông báo qua UNUserNotificationCenter; lần đầu chạy thì xin quyền.
+            notify::init(!selftest());
             #[cfg(target_os = "macos")]
             hook_should_terminate();
             // Menu cần plugin autostart đã khởi tạo -> tạo trong setup
@@ -578,12 +594,7 @@ fn main() {
                             } else {
                                 ("Tải file thất bại", name)
                             };
-                            let _ = dl_handle
-                                .notification()
-                                .builder()
-                                .title(title)
-                                .body(body)
-                                .show();
+                            notify::show(&dl_handle, title, &body);
                         }
                         _ => {}
                     }
@@ -594,6 +605,10 @@ fn main() {
             media::install(&main_window);
             // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
             update::start_background(&handle);
+            #[cfg(debug_assertions)]
+            if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("settings") {
+                settings::open(&handle);
+            }
 
             // Định kỳ lưu session cookie (phòng khi bị Force Quit / tắt máy / Quit từ Dock)
             let bg = handle.clone();
