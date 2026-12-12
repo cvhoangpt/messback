@@ -21,7 +21,8 @@ the first launch: open **System Settings → Privacy & Security** and click **Op
   and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
 - **Settings window** (*Messback → Cài đặt…*, Cmd+,): turn automatic update checks on/off and pick the
   interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
-  request permission or jump to *System Settings → Notifications → Messback*, and send a test notification.
+  request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
+  and turn the notification sound and the unread badge on the Dock icon on/off.
   Settings are stored in `~/Library/Application Support/com.cvh.messback/settings.json`.
 - Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
   clicking one opens Messback).

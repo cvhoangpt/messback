@@ -23,11 +23,15 @@ pub struct Settings {
     pub auto_update: bool,
     /// Bao lâu kiểm tra một lần (giờ), một trong INTERVALS.
     pub update_interval_hours: u32,
+    /// Phát âm thanh khi có thông báo.
+    pub notify_sound: bool,
+    /// Hiện số tin chưa đọc trên icon Dock.
+    pub dock_badge: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { auto_update: true, update_interval_hours: 6 }
+        Self { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true }
     }
 }
 
@@ -83,7 +87,7 @@ pub fn open(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .title("Cài đặt Messback")
-        .inner_size(480.0, 450.0)
+        .inner_size(480.0, 500.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -105,14 +109,15 @@ pub fn open(app: &AppHandle) {
               const inv = (c, a) => window.__TAURI_INTERNALS__.invoke(c, a);
               const r = {};
               try { r.get = await inv("settings_get"); } catch (e) { r.get = "ERR " + e; }
-              try { r.set = await inv("settings_set", { settings: { auto_update: false, update_interval_hours: 999 } }); } catch (e) { r.set = "ERR " + e; }
+              try { r.set = await inv("settings_set", { settings: { auto_update: false, update_interval_hours: 999, notify_sound: false, dock_badge: false } }); } catch (e) { r.set = "ERR " + e; }
               try { r.status = await inv("notif_status"); } catch (e) { r.status = "ERR " + e; }
               try { await inv("notif_test"); r.test = "ok"; } catch (e) { r.test = "ERR " + e; }
               try { await inv("notif_open_system_settings"); r.open = "ok"; } catch (e) { r.open = "ERR " + e; }
               try { await inv("notify", { title: "x", body: "y" }); r.notify = "ALLOWED(FAIL)"; } catch (e) { r.notify = "denied"; }
               try { await inv("plugin:opener|open_url", { url: "https://example.com" }); r.opener = "ALLOWED(FAIL)"; } catch (e) { r.opener = "denied"; }
+              r.toggles = [document.getElementById("nsound").checked, document.getElementById("nbadge").checked].join(",");
               r.ui = document.getElementById("ntext").textContent + " | " + document.getElementById("version").textContent;
-              try { r.restore = await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6 } }); } catch (e) { r.restore = "ERR " + e; }
+              try { r.restore = await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true } }); } catch (e) { r.restore = "ERR " + e; }
               document.title = "RESULT " + JSON.stringify(r);
             }, 1500);"#);
         }
@@ -158,6 +163,8 @@ pub fn settings_set(app: AppHandle, webview: Webview, settings: Settings) -> Res
     if let Ok(mut c) = CURRENT.write() {
         *c = Some(s.clone());
     }
+    // Áp dụng ngay số đếm Dock (bật/tắt) mà không cần chờ tin mới.
+    crate::apply_badge(&app);
     Ok(s)
 }
 
@@ -213,4 +220,23 @@ pub fn notif_open_system_settings(app: AppHandle, webview: Webview) -> Result<()
         return Ok(());
     }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_file_gets_new_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"auto_update":false,"update_interval_hours":24}"#).unwrap();
+        assert_eq!(s, Settings { auto_update: false, update_interval_hours: 24, notify_sound: true, dock_badge: true });
+    }
+
+    #[test]
+    fn invalid_interval_is_sanitized() {
+        let s = Settings { update_interval_hours: 999, ..Default::default() }.sanitized();
+        assert_eq!(s.update_interval_hours, 6);
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s, Settings::default());
+    }
 }

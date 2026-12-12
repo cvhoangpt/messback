@@ -333,8 +333,19 @@ fn notify(app: AppHandle, title: String, body: String) {
 #[tauri::command]
 fn set_unread(app: AppHandle, count: u32) {
     if selftest() { eprintln!("[selftest] UNREAD {count}"); }
+    UNREAD.store(count, Ordering::SeqCst);
+    apply_badge(&app);
+}
+
+/// Số tin chưa đọc gần nhất (để bật lại số đếm Dock ngay khi đổi cài đặt).
+static UNREAD: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Hiện/ẩn số đếm trên Dock theo cài đặt "Số tin chưa đọc trên Dock".
+fn apply_badge(app: &AppHandle) {
+    let count = UNREAD.load(Ordering::SeqCst);
+    let show = settings::get().dock_badge && count > 0;
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_badge_count(if count > 0 { Some(count as i64) } else { None });
+        let _ = w.set_badge_count(if show { Some(count as i64) } else { None });
     }
 }
 

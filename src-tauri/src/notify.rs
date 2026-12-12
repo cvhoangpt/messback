@@ -148,7 +148,10 @@ pub fn show(app: &AppHandle, title: &str, body: &str) {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(&title));
     content.setBody(&NSString::from_str(&body));
-    content.setSound(Some(&UNNotificationSound::defaultSound()));
+    // Cài đặt → Thông báo → Âm thanh
+    if crate::settings::get().notify_sound {
+        content.setSound(Some(&UNNotificationSound::defaultSound()));
+    }
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = format!(
         "messback-{}-{}",

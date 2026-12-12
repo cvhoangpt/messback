@@ -57,6 +57,10 @@
     sel.value = String(settings.update_interval_hours);
     sel.disabled = !settings.auto_update;
     $("auto").checked = settings.auto_update;
+    $("nsound").checked = settings.notify_sound;
+    $("nbadge").checked = settings.dock_badge;
+    $("nsound").addEventListener("change", (e) => { settings.notify_sound = e.target.checked; save(); });
+    $("nbadge").addEventListener("change", (e) => { settings.dock_badge = e.target.checked; save(); });
 
     $("auto").addEventListener("change", (e) => { settings.auto_update = e.target.checked; save(); });
     sel.addEventListener("change", (e) => { settings.update_interval_hours = Number(e.target.value); save(); });
