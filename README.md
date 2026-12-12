@@ -1,50 +1,66 @@
 # messback
 
-Ứng dụng Messenger (messenger.com) cho macOS, viết bằng Rust + Tauri 2 (WKWebView).
+A lightweight Messenger (messenger.com) desktop app for macOS, built with Rust + Tauri 2 (WKWebView).
 
-## Tính năng
-- Giữ đăng nhập sau khi thoát app (kể cả khi Quit từ Dock, đăng xuất hay tắt máy).
-- Thông báo macOS, số tin chưa đọc trên icon Dock (không có icon trên thanh menu).
-- Gọi thoại / video: camera và micro **chỉ** được cấp cho `https://*.messenger.com`; mọi origin khác bị từ chối.
-- Chạy nền khi đóng cửa sổ; bấm icon Dock hoặc Cmd+0 để mở lại. Tuỳ chọn mở khi đăng nhập máy.
-- Link ngoài mở bằng trình duyệt mặc định; file tải về vào Downloads và được gắn cờ quarantine.
+## Download
+Get the latest `.dmg` (one universal build for Intel and Apple Silicon Macs) from
+[Releases](https://github.com/cvhoangpt/messback/releases/latest).
 
-## Tải về
-Bản cài sẵn (`.dmg`, chạy trên cả Mac Intel và Apple Silicon) ở trang
-[Releases](https://github.com/cvhoangpt/messback/releases/latest). Hướng dẫn mở lần đầu có trong ghi chú phát hành.
+Requires macOS 11 Big Sur or later. The app is ad-hoc signed (no Apple Developer ID), so macOS blocks
+the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**
+(on older macOS you can also right-click the app → **Open**).
 
-## Bảo mật
-- Trang web chỉ gọi được 3 lệnh: `notify`, `set_unread`, `open_external` (xem `src-tauri/capabilities/`).
-- Chỉ điều hướng trong app tới các trang HTTPS của Messenger/Meta; còn lại mở bằng trình duyệt hoặc bị chặn.
+## Features
+- Stays signed in across restarts, including Quit from the Dock, log out and shutdown.
+- Voice and video calls in-app; camera and microphone are granted **only** to `https://*.messenger.com`.
+- Native notifications and an unread badge on the Dock icon (no menu-bar icon).
+- Keeps running when the window is closed; click the Dock icon or press Cmd+0 to bring it back.
+  Optional launch at login.
+- External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
+- **Automatic updates**: checks GitHub Releases on launch and every 6 hours, asks before installing,
+  and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
+
+## Security
+- The web page can call only three app commands: `notify`, `set_unread`, `open_external`
+  (see `src-tauri/capabilities/`). Updater, dialogs, file system and shell are not exposed to it.
+- In-app navigation is limited to HTTPS Messenger/Meta pages; anything else opens in the browser or is blocked.
+- Updates are verified with a minisign public key embedded in `src-tauri/tauri.conf.json`;
+  a tampered or unsigned package is rejected.
 
 ## Build
-Cần Rust và `tauri-cli` (`cargo install tauri-cli`).
+Requires Rust and `tauri-cli` (`cargo install tauri-cli`).
 
 ```sh
 cd src-tauri
-# Bản cho máy đang dùng
-cargo tauri build
-# Bản universal (Mac Intel + Apple Silicon) kèm .dmg
 rustup target add x86_64-apple-darwin aarch64-apple-darwin
+# The updater package is signed during the build:
+export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/messback.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/messback.key.password)"
 cargo tauri build --target universal-apple-darwin
 ```
 
-Kết quả: `src-tauri/target/universal-apple-darwin/release/bundle/{macos,dmg}/`.
+Output: `src-tauri/target/universal-apple-darwin/release/bundle/{macos,dmg}/`.
 
-### Phát hành bản mới
-Tăng `version` trong `src-tauri/tauri.conf.json` và `src-tauri/Cargo.toml`, sửa `RELEASE_NOTES.md`, rồi:
-```sh
-git tag v0.1.1 && git push origin v0.1.1
-```
-GitHub Actions (`.github/workflows/release.yml`) sẽ tự build bản universal và tạo Release kèm `.dmg` + `SHA256SUMS.txt`.
+## Releasing
+One-time setup: add two repository secrets (*Settings → Secrets and variables → Actions*):
+`TAURI_SIGNING_PRIVATE_KEY` (contents of `~/.tauri/messback.key`) and
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (contents of `~/.tauri/messback.key.password`).
+Never commit these files.
 
-App được ký ad-hoc (không phải Developer ID): khi mở lần đầu trên máy khác, chuột phải vào app → **Mở**.
+For each release:
+1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, update `RELEASE_NOTES.md`.
+2. Commit, then tag and push: `git tag v0.2.1 && git push origin main v0.2.1`.
 
-## Tự kiểm tra (chỉ bản debug)
-Đặt biến môi trường `MESSBACK_SELFTEST`:
-- `1`: thử quyền IPC, điều hướng, tải file, thông báo.
-- `call`: thử cửa sổ cuộc gọi và quyền camera theo origin.
-- `login`: báo trang đang đăng nhập hay không.
-- `cookie`: thử lưu session cookie (dùng kèm `MESSBACK_HOME=about:blank`).
+GitHub Actions (`.github/workflows/release.yml`) builds the universal app and publishes a Release with the
+`.dmg`, `SHA256SUMS.txt`, the signed updater package and `latest.json`. Installed apps pick it up automatically.
 
-Mã tự kiểm tra không được nhúng vào bản release.
+## Self-tests (debug builds only)
+Set `MESSBACK_SELFTEST` when running a debug build:
+- `1`: IPC permissions, navigation, downloads, notifications.
+- `call`: call windows and origin-checked camera/microphone access.
+- `login`: reports whether the page is signed in.
+- `cookie`: session-cookie persistence (use with `MESSBACK_HOME=about:blank`).
+- `update`: checks for an update after 5 s and installs it without asking (use a test build whose
+  updater endpoint points to a local server).
+
+Self-test code is not compiled into release builds.

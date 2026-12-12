@@ -6,7 +6,5 @@
   <string>Messback cần micro để gọi thoại/video và ghi tin nhắn thoại trên Messenger.</string>
   <key>NSCameraUsageDescription</key>
   <string>Messback cần camera để gọi video trên Messenger.</string>
-  <key>LSFileQuarantineEnabled</key>
-  <true/>
 </dict>
 </plist>

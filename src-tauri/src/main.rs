@@ -156,6 +156,7 @@ fn open_in_browser(app: &AppHandle, url: &Url) {
 mod cookies;
 #[cfg(target_os = "macos")]
 mod media;
+mod update;
 #[cfg(target_os = "macos")]
 use cookies::persist_session_cookies;
 #[cfg(not(target_os = "macos"))]
@@ -372,6 +373,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[
             &PredefinedMenuItem::about(app, Some("Giới thiệu Messback"), Some(AboutMetadata::default()))?,
+            &MenuItem::with_id(app, "check_update", "Kiểm tra cập nhật…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &autostart,
             &PredefinedMenuItem::separator(app)?,
@@ -430,6 +432,8 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec![HIDDEN_ARG]),
@@ -454,6 +458,7 @@ fn main() {
                 }
             }
             "show_main" => show_main(app),
+            "check_update" => update::check_manual(app),
             "quit" => graceful_quit(app),
             _ => {}
         })
@@ -587,6 +592,8 @@ fn main() {
                 .build()?;
             #[cfg(target_os = "macos")]
             media::install(&main_window);
+            // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
+            update::start_background(&handle);
 
             // Định kỳ lưu session cookie (phòng khi bị Force Quit / tắt máy / Quit từ Dock)
             let bg = handle.clone();

@@ -1,5 +1,11 @@
-# Đẩy tag dạng v1.2.3 -> GitHub tự build bản universal (Intel + Apple Silicon),
-# tạo Release kèm file .dmg và SHA256SUMS.txt.
+# Push a tag like v1.2.3 -> GitHub builds the universal app (Intel + Apple Silicon),
+# signs the updater package and publishes a Release with:
+#   Messback_<ver>_universal.dmg, SHA256SUMS.txt,
+#   Messback.app.tar.gz + .sig and latest.json (consumed by the in-app updater).
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/messback.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  contents of ~/.tauri/messback.key.password
 name: Release
 
 on:
@@ -8,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag đã có sẵn để build lại (vd. v0.1.0)"
+        description: "Existing tag to (re)build, e.g. v0.2.0"
         required: true
 
 permissions:
@@ -16,17 +22,34 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
-      # Repo dùng object format SHA-256: actions/checkout chưa hỗ trợ, nên clone tay
-      # (git clone tự nhận định dạng repo).
+      # The repository uses the SHA-256 object format, which actions/checkout does not
+      # support yet; plain `git clone` detects it automatically.
       - name: Checkout
         run: |
           git clone --depth 1 --branch "$TAG" \
             "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
           cd src && git log -1 --format='%H %s'
+
+      - name: Check tag matches app version
+        working-directory: src/src-tauri
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('tauri.conf.json'))['version'])")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match version $VERSION in tauri.conf.json"; exit 1
+          fi
+
+      - name: Check signing secrets
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY (see README > Releasing)"; exit 1
+          fi
 
       - name: Rust toolchain
         run: |
@@ -48,17 +71,39 @@ jobs:
       - name: Install tauri-cli
         run: command -v cargo-tauri || cargo install tauri-cli --version "^2" --locked
 
-      - name: Build universal app + dmg
+      - name: Build universal app, dmg and signed updater package
         working-directory: src/src-tauri
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: cargo tauri build --target universal-apple-darwin
 
-      - name: Verify + checksum
+      - name: Verify, checksums, latest.json
         working-directory: src/src-tauri/target/universal-apple-darwin/release/bundle
         run: |
           lipo -info macos/Messback.app/Contents/MacOS/messback
           codesign -v --deep --strict macos/Messback.app
-          cd dmg
-          shasum -a 256 *.dmg | tee SHA256SUMS.txt
+          mkdir -p ../../../../../../out
+          OUT=$(cd ../../../../../../out && pwd)
+          cp dmg/*.dmg macos/Messback.app.tar.gz macos/Messback.app.tar.gz.sig "$OUT/"
+          cd "$OUT"
+          shasum -a 256 *.dmg Messback.app.tar.gz | tee SHA256SUMS.txt
+          python3 - <<'PY'
+          import json, os, datetime
+          v = os.environ["VERSION"]; tag = os.environ["TAG"]; repo = os.environ["GITHUB_REPOSITORY"]
+          entry = {
+              "signature": open("Messback.app.tar.gz.sig").read().strip(),
+              "url": f"https://github.com/{repo}/releases/download/{tag}/Messback.app.tar.gz",
+          }
+          json.dump({
+              "version": v,
+              "notes": f"Xem chi tiết: https://github.com/{repo}/releases/tag/{tag}",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              # one universal package serves both architectures
+              "platforms": {"darwin-aarch64": entry, "darwin-x86_64": entry},
+          }, open("latest.json", "w"), ensure_ascii=False, indent=2)
+          PY
+          ls -la
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -67,5 +112,8 @@ jobs:
           name: Messback ${{ env.TAG }}
           body_path: src/RELEASE_NOTES.md
           files: |
-            src/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            src/src-tauri/target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS.txt
+            out/*.dmg
+            out/SHA256SUMS.txt
+            out/Messback.app.tar.gz
+            out/Messback.app.tar.gz.sig
+            out/latest.json
