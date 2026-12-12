@@ -1,0 +1,42 @@
+# When RELEASE_NOTES.md changes on main, update the GitHub Release of the current version
+# (version from src-tauri/tauri.conf.json) with it. Lets release notes be fixed after a
+# release without rebuilding. Can also be run manually for a given tag.
+name: Release notes
+
+on:
+  push:
+    branches: [main]
+    paths: [RELEASE_NOTES.md]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to update (default: current version from tauri.conf.json)"
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      # SHA-256 repository: plain git clone (actions/checkout does not support it yet)
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch main \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
+
+      - name: Update release body
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          TAG="${INPUT_TAG:-v$VERSION}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $TAG does not exist yet; nothing to update."
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "${{ github.repository }}" --notes-file RELEASE_NOTES.md
+          echo "Updated notes of $TAG"

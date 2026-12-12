@@ -1,0 +1,56 @@
+# Keeps a Rust build cache on the default branch so release builds (which run on tags and can
+# only restore caches from their own tag or from main) start warm. Builds the dependencies for
+# Apple silicon (the only release target) and installs tauri-cli; nothing is published.
+name: Warm build cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - src-tauri/Cargo.lock
+      - src-tauri/Cargo.toml
+      - .github/workflows/release.yml
+      - .github/workflows/cache-warm.yml
+  schedule:
+    - cron: "17 3 * * 1"   # weekly (caches unused for 7 days are evicted)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch main \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src/src-tauri -> target.noindex"
+          shared-key: messback-macos-aarch64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@v1.10.22
+
+      - name: Install tauri-cli
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -q "^tauri-cli 2.13.0$"; then
+            cargo binstall -y --force tauri-cli@2.13.0 || cargo install tauri-cli --version "=2.13.0" --locked --force
+          fi
+          cargo tauri --version
+
+      # Same profile/target as the release build, so its dependencies are reused.
+      - name: Build dependencies (Apple silicon)
+        working-directory: src/src-tauri
+        run: cargo build --release --locked --target aarch64-apple-darwin

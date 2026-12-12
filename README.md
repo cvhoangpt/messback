@@ -3,10 +3,14 @@
 A lightweight Messenger (messenger.com) desktop app for macOS, built with Rust + Tauri 2 (WKWebView).
 
 ## Download
-Get the latest `.dmg` (one universal build for Intel and Apple Silicon Macs) from
+Get the latest `.dmg` for **Macs with Apple silicon** (M1 or later) from
 [Releases](https://github.com/cvhoangpt/messback/releases/latest).
 
-Requires macOS 11 Big Sur or later. The app is ad-hoc signed (no Apple Developer ID), so macOS blocks
+Requires a Mac with Apple silicon and macOS 11 Big Sur or later. **Intel Macs:** 0.2.4 is the last version
+that runs on Intel ([download 0.2.4](https://github.com/cvhoangpt/messback/releases/tag/v0.2.4), universal build);
+later versions are Apple silicon only, and Intel installs simply stay on 0.2.4.
+
+The app is ad-hoc signed (no Apple Developer ID), so macOS blocks
 the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**
 (on older macOS you can also right-click the app → **Open**).
 
@@ -47,14 +51,14 @@ Requires Rust and `tauri-cli` (`cargo install tauri-cli`).
 
 ```sh
 cd src-tauri
-rustup target add x86_64-apple-darwin aarch64-apple-darwin
+rustup target add aarch64-apple-darwin
 # The updater package is signed during the build:
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/messback.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/messback.key.password)"
-cargo tauri build --target universal-apple-darwin
+cargo tauri build --target aarch64-apple-darwin
 ```
 
-Output: `src-tauri/target.noindex/universal-apple-darwin/release/bundle/{macos,dmg}/` (the `.noindex` suffix keeps build copies out of Spotlight).
+Output: `src-tauri/target.noindex/aarch64-apple-darwin/release/bundle/{macos,dmg}/` (the `.noindex` suffix keeps build copies out of Spotlight).
 
 ## Releasing
 One-time setup: add two repository secrets (*Settings → Secrets and variables → Actions*):
@@ -66,7 +70,10 @@ For each release:
 1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, update `RELEASE_NOTES.md`.
 2. Commit, then tag and push: `git tag v0.2.1 && git push origin main v0.2.1`.
 
-GitHub Actions (`.github/workflows/release.yml`) builds the universal app and publishes a Release with the
+Release notes are written in English in `RELEASE_NOTES.md`. Editing that file on `main` later updates the
+current version's Release text automatically (`.github/workflows/release-notes.yml`), without rebuilding.
+
+GitHub Actions (`.github/workflows/release.yml`) builds the Apple silicon app and publishes a Release with the
 `.dmg`, `SHA256SUMS.txt`, the signed updater package and `latest.json`. Installed apps pick it up automatically.
 
 ## Self-tests (debug builds only)

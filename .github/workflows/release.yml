@@ -1,6 +1,6 @@
-# Push a tag like v1.2.3 -> GitHub builds the universal app (Intel + Apple Silicon),
-# signs the updater package and publishes a Release with:
-#   Messback_<ver>_universal.dmg, SHA256SUMS.txt,
+# Push a tag like v1.2.3 -> GitHub builds the app for Apple silicon (aarch64; Intel Macs are no
+# longer supported after 0.2.4), signs the updater package and publishes a Release with:
+#   Messback_<ver>_aarch64.dmg, SHA256SUMS.txt,
 #   Messback.app.tar.gz + .sig and latest.json (consumed by the in-app updater).
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
@@ -75,23 +75,26 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          rustup target add aarch64-apple-darwin
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      # Build cache. GitHub only lets a run restore caches from its own ref or from the
+      # default branch, so tag runs cannot reuse each other's caches: the cache is written
+      # by cache-warm.yml on main and only restored here (shared-key must match).
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            ~/.cargo/bin
-            src/src-tauri/target.noindex
-          key: cargo-${{ runner.os }}-${{ hashFiles('src/src-tauri/Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          workspaces: "src/src-tauri -> target.noindex"
+          shared-key: messback-macos-aarch64
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@v1.10.22
+
+      # Prebuilt binary instead of compiling tauri-cli from source (~6 min).
       - name: Install tauri-cli
         run: |
           if ! cargo tauri --version 2>/dev/null | grep -q "^tauri-cli 2.13.0$"; then
-            cargo install tauri-cli --version "=2.13.0" --locked --force
+            cargo binstall -y --force tauri-cli@2.13.0 || cargo install tauri-cli --version "=2.13.0" --locked --force
           fi
           cargo tauri --version
 
@@ -107,11 +110,11 @@ jobs:
           fi
           echo "signing key OK"
 
-      - name: Build universal app, dmg and signed updater package
+      - name: Build app (Apple silicon), dmg and signed updater package
         working-directory: src/src-tauri
         run: |
           set -o pipefail
-          if ! cargo tauri build --target universal-apple-darwin 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+          if ! cargo tauri build --target aarch64-apple-darwin 2>&1 | tee "$RUNNER_TEMP/build.log"; then
             # Surface the error lines as annotations (readable on the run page / API).
             grep -iE "error|failed|panicked" "$RUNNER_TEMP/build.log" | grep -v "^warning" | tail -15 \
               | sed -E 's/[A-Za-z0-9+\/=]{60,}/<redacted>/g' | while IFS= read -r l; do echo "::error title=Build::$l"; done
@@ -119,9 +122,11 @@ jobs:
           fi
 
       - name: Verify, checksums, latest.json
-        working-directory: src/src-tauri/target.noindex/universal-apple-darwin/release/bundle
+        working-directory: src/src-tauri/target.noindex/aarch64-apple-darwin/release/bundle
         run: |
-          lipo -info macos/Messback.app/Contents/MacOS/messback
+          ARCHS=$(lipo -archs macos/Messback.app/Contents/MacOS/messback)
+          echo "architectures: $ARCHS"
+          [ "$ARCHS" = "arm64" ] || { echo "::error::expected an arm64-only binary, got: $ARCHS"; exit 1; }
           codesign -v --deep --strict macos/Messback.app
           mkdir -p ../../../../../../out
           OUT=$(cd ../../../../../../out && pwd)
@@ -137,10 +142,11 @@ jobs:
           }
           json.dump({
               "version": v,
-              "notes": f"Xem chi tiết: https://github.com/{repo}/releases/tag/{tag}",
+              "notes": f"Release notes: https://github.com/{repo}/releases/tag/{tag}",
               "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              # one universal package serves both architectures
-              "platforms": {"darwin-aarch64": entry, "darwin-x86_64": entry},
+              # Apple silicon only. Intel installs (<= 0.2.4) find no "darwin-x86_64" entry:
+              # their background check fails silently and they stay on 0.2.4.
+              "platforms": {"darwin-aarch64": entry},
           }, open("latest.json", "w"), ensure_ascii=False, indent=2)
           PY
           ls -la
