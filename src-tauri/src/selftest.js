@@ -37,7 +37,7 @@
       if (location.hostname !== "www.messenger.com") return;
       window.open("https://example.com/call-ext");
       await sleep(1200);
-      const w = window.open("https://www.messenger.com/groupcall/SELFTEST/?has_video=false", "mbcall", "width=520,height=420");
+      const w = window.open("https://www.messenger.com/groupcall/SELFTEST/?has_video=false", "mbcall", "width=520,height=420,left=0,top=2000");
       log("popup-handle=" + (w ? "ok" : "null"));
       await sleep(6000);
       try {

@@ -81,6 +81,54 @@ fn popup_in_app(url: &Url) -> bool {
         })
 }
 
+/// Đặt cửa sổ cuộc gọi: giữ kích thước trang yêu cầu (thu nhỏ nếu vượt vùng nhìn thấy),
+/// căn giữa theo cửa sổ chính, nằm trọn trong vùng nhìn thấy của màn hình đó (trừ thanh menu
+/// và Dock), rồi đưa lên trước.
+///
+/// Không dùng toạ độ x/y của window.open: WebKit trên macOS đưa toạ độ tính từ góc DƯỚI màn
+/// hình, còn cửa sổ được đặt theo góc TRÊN -> cửa sổ bị đẩy xuống thấp / tràn khỏi màn hình.
+fn place_call_window(app: &AppHandle, call: &tauri::WebviewWindow) {
+    use tauri::{PhysicalPosition, PhysicalSize};
+    let main = app.get_webview_window("main");
+    let monitor = main
+        .as_ref()
+        .and_then(|m| m.current_monitor().ok().flatten())
+        .or_else(|| call.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else { return };
+    let wa = monitor.work_area();
+    let (wx, wy) = (wa.position.x, wa.position.y);
+    let (ww, wh) = (wa.size.width as i32, wa.size.height as i32);
+    let size = call.outer_size().unwrap_or(PhysicalSize::new(900, 640));
+    // Không lớn hơn 92% vùng nhìn thấy
+    let w = (size.width as i32).min(ww * 92 / 100).max(320);
+    let h = (size.height as i32).min(wh * 92 / 100).max(240);
+    if w != size.width as i32 || h != size.height as i32 {
+        let inner = call.inner_size().unwrap_or(size);
+        let dw = size.width as i32 - inner.width as i32;
+        let dh = size.height as i32 - inner.height as i32;
+        let _ = call.set_size(PhysicalSize::new((w - dw).max(1) as u32, (h - dh).max(1) as u32));
+    }
+    // Tâm = tâm cửa sổ chính (nếu nằm trên màn hình này), không thì tâm vùng nhìn thấy
+    let (cx, cy) = main
+        .as_ref()
+        .and_then(|m| Some((m.outer_position().ok()?, m.outer_size().ok()?)))
+        .map(|(p, s)| (p.x + s.width as i32 / 2, p.y + s.height as i32 / 2))
+        .filter(|(x, y)| *x >= wx && *x < wx + ww && *y >= wy && *y < wy + wh)
+        .unwrap_or((wx + ww / 2, wy + wh / 2));
+    let x = (cx - w / 2).clamp(wx, wx + ww - w);
+    let y = (cy - h / 2).clamp(wy, wy + wh - h);
+    let _ = call.set_position(PhysicalPosition::new(x, y));
+    let _ = call.show();
+    let _ = call.set_focus();
+    if selftest() {
+        eprintln!(
+            "[selftest] CALLWIN requested={}x{} placed={w}x{h}@{x},{y} workarea={ww}x{wh}@{wx},{wy} inside={}",
+            size.width, size.height,
+            x >= wx && y >= wy && x + w <= wx + ww && y + h <= wy + wh
+        );
+    }
+}
+
 /// Xử lý window.open: cửa sổ cuộc gọi trong app hoặc mở trình duyệt ngoài.
 fn handle_new_window(
     app: &AppHandle,
@@ -113,6 +161,7 @@ fn handle_new_window(
     match built {
         Ok(window) => {
             if selftest() { eprintln!("[selftest] NEWWINDOW in-app {label} {url}"); }
+            place_call_window(app, &window);
             NewWindowResponse::Create { window }
         }
         Err(e) => {
