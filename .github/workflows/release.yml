@@ -81,14 +81,14 @@ jobs:
       # default branch, so tag runs cannot reuse each other's caches: the cache is written
       # by cache-warm.yml on main and only restored here (shared-key must match).
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3   # node24
         with:
           workspaces: "src/src-tauri -> target.noindex"
           shared-key: messback-macos-aarch64
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@v1.10.22
+        uses: cargo-bins/cargo-binstall@v1.10.22   # composite (shell), no Node
 
       # Prebuilt binary instead of compiling tauri-cli from source (~6 min).
       - name: Install tauri-cli
@@ -152,7 +152,7 @@ jobs:
           ls -la
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3.0.5   # node24
         with:
           tag_name: ${{ env.TAG }}
           name: Messback ${{ env.TAG }}

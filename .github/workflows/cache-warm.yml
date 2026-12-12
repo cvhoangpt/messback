@@ -34,14 +34,14 @@ jobs:
           rustup target add aarch64-apple-darwin
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3   # node24
         with:
           workspaces: "src/src-tauri -> target.noindex"
           shared-key: messback-macos-aarch64
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Install cargo-binstall
-        uses: cargo-bins/cargo-binstall@v1.10.22
+        uses: cargo-bins/cargo-binstall@v1.10.22   # composite (shell), no Node
 
       - name: Install tauri-cli
         run: |
