@@ -259,6 +259,31 @@ fn graceful_quit(app: &AppHandle) {
     });
 }
 
+/// Thanh cuộn kiểu overlay cho riêng Messback.
+///
+/// Khi macOS hiện thanh cuộn kiểu cũ (chuột rời, "Tự động"), WebKit chừa một rãnh cuộn
+/// trong suốt; ở các đoạn chat có chủ đề màu, Messenger vẽ dải màu chủ đề phía sau khung
+/// tin nhắn nên rãnh cuộn hiện thành một dải tím–xanh dày. Thanh cuộn overlay không chiếm
+/// rãnh nên không lộ gì. Đặt ở registration domain (ưu tiên thấp nhất): nếu người dùng đã
+/// chọn "Luôn luôn" trong Cài đặt hệ thống thì vẫn theo lựa chọn đó. Phải gọi trước khi
+/// tạo webview (WebKit đọc kiểu thanh cuộn từ tiến trình app lúc tạo WebContent).
+#[cfg(target_os = "macos")]
+fn prefer_overlay_scrollbars() {
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSDictionary, NSString};
+    unsafe {
+        let Some(cls) = AnyClass::get(c"NSUserDefaults") else { return };
+        let defaults: *mut AnyObject = objc2::msg_send![cls, standardUserDefaults];
+        if defaults.is_null() {
+            return;
+        }
+        let key = NSString::from_str("AppleShowScrollBars");
+        let val = NSString::from_str("WhenScrolling");
+        let dict = NSDictionary::from_slices(&[&*key], &[&*val]);
+        let _: () = objc2::msg_send![defaults, registerDefaults: &*dict];
+    }
+}
+
 /// Quit từ Dock, `osascript quit`, Đăng xuất/Tắt máy gửi `terminate:` thẳng tới NSApp:
 /// tao không cài `applicationShouldTerminate:` nên app chết ngay, không qua ExitRequested
 /// -> không kịp lưu cookie. Gắn thêm method này vào app delegate của tao:
@@ -489,6 +514,8 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             let _ = APP.set(handle.clone());
+            #[cfg(target_os = "macos")]
+            prefer_overlay_scrollbars();
             settings::load(&handle);
             // Thông báo qua UNUserNotificationCenter; lần đầu chạy thì xin quyền.
             notify::init(!selftest());
