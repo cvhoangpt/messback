@@ -79,5 +79,8 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `update`: checks for an update after 5 s and installs it without asking (use a test build whose
   updater endpoint points to a local server).
 
+Build test bundles with a separate identifier so they never share data or settings with an installed
+Messback: `cargo tauri build --debug --bundles app --config '{"identifier":"com.cvh.messback.dev"}'`.
+
 Self-test code is not compiled into release builds. The unread-count/notification logic of `src/inject.js`
 also has a Node test: `node src-tauri/tests-js/inject_test.js src-tauri/src/inject.js`.

@@ -171,6 +171,24 @@ fn handle_new_window(
     }
 }
 
+/// Người dùng KHÔNG đang xem cửa sổ chính (ẩn / thu nhỏ / app khác ở phía trước).
+/// WebKit đôi khi báo sai document.hidden/hasFocus cho cửa sổ ẩn, nên báo thêm trạng thái
+/// thật của cửa sổ cho trang (window.__messbackAway) để thông báo dự phòng quyết định đúng.
+static AWAY: AtomicBool = AtomicBool::new(false);
+
+fn set_away(app: &AppHandle, away: bool) {
+    AWAY.store(away, Ordering::SeqCst);
+    push_away(app);
+}
+
+fn push_away(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let away = AWAY.load(Ordering::SeqCst);
+        let _ = w.eval(format!("window.__messbackAway = {away};"));
+        if selftest() { eprintln!("[selftest] AWAY {away}"); }
+    }
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
@@ -633,6 +651,7 @@ fn main() {
             // Menu cần plugin autostart đã khởi tạo -> tạo trong setup
             app.set_menu(build_menu(&handle)?)?;
             let start_hidden = std::env::args().any(|a| a == HIDDEN_ARG);
+            AWAY.store(start_hidden, Ordering::SeqCst);
 
             let nav_handle = handle.clone();
             let dl_handle = handle.clone();
@@ -671,6 +690,10 @@ fn main() {
                 .initialization_script(&init)
                 // Mỗi lần tải xong trang (vd. ngay sau khi đăng nhập) -> lưu session cookie
                 .on_page_load(move |_webview, payload| {
+                    // Trang mới tải: báo lại trạng thái "đang không xem" cho trang
+                    if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                        push_away(&load_handle);
+                    }
                     if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
                         && !QUITTING.load(Ordering::SeqCst)
                         && !cookie_lab_mode()
@@ -800,6 +823,11 @@ fn main() {
             if selftest() {
                 if let WindowEvent::Destroyed = event { eprintln!("[selftest] WINDOW-DESTROYED {}", window.label()); }
             }
+            if window.label() == "main" {
+                if let WindowEvent::Focused(focused) = event {
+                    set_away(window.app_handle(), !*focused);
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // Cửa sổ cuộc gọi: đóng thật (kết thúc cuộc gọi)
                 if window.label() != "main" {
@@ -808,6 +836,7 @@ fn main() {
                 // Cửa sổ chính, Cmd+W / nút đỏ: ẩn và chạy ngầm
                 api.prevent_close();
                 let _ = window.hide();
+                set_away(window.app_handle(), true);
             }
         })
         .build(tauri::generate_context!())

@@ -64,48 +64,93 @@
         : q(d);
   }
 
-  // --- Số tin chưa đọc từ tiêu đề "(3) Messenger" -> badge Dock ---
-  // Khi có tin mới, Messenger đổi luân phiên tiêu đề giữa "(1) Messenger" và câu kiểu
-  // "Giang đã nhắn tin cho bạn". Chỉ đếm từ tiêu đề dạng "(n) …" hoặc "Messenger";
-  // tiêu đề luân phiên được giữ lại làm nội dung thông báo dự phòng, không làm số về 0.
-  let last = -1;
-  let altTitle = "", altAt = 0;
-  let fallbackTimer = 0;
+  // --- Số tin chưa đọc từ tiêu đề "(3) Messenger" -> badge Dock + thông báo dự phòng ---
+  // Messenger đặt tiêu đề:
+  //  - "(n) Messenger" / "(n) <tên đoạn chat>": có n đoạn chat chưa đọc;
+  //  - "Messenger" / "<tên đoạn chat>": không có tin chưa đọc;
+  //  - khi có tin mới: LUÂN PHIÊN giữa "(n) …" và câu kiểu "Giang đã nhắn tin cho bạn".
+  // Một tiêu đề không có số chỉ là "tiêu đề luân phiên" nếu tiêu đề "(n) …" quay lại trong
+  // ALT_WINDOW ms; nếu không quay lại (vd. tên đoạn chat vừa mở) thì số đếm về 0.
+  //
+  // Trong WKWebView không có Web Push nên Messenger hầu như không tự gửi thông báo. Thông báo
+  // dự phòng khi người dùng không xem app (cửa sổ ẩn / app khác ở phía trước):
+  //  - mỗi ĐỢT luân phiên tiêu đề (Messenger chỉ luân phiên khi có tin mới) báo một lần,
+  //    dùng chính câu của Messenger; và
+  //  - số đếm tăng mà không có câu luân phiên -> báo "Messenger (n)".
+  // Bỏ qua nếu chính trang vừa tạo Notification, và không báo hai lần trong NOTIFY_GAP ms.
   const COUNT_RE = /^\((\d+)\)\s/;
   const PLAIN_RE = /^\s*messenger\s*$/i;
-  const away = () => document.hidden || !document.hasFocus();
+  const ALT_WINDOW = 4000;     // tiêu đề luân phiên đổi lại trong khoảng này
+  const EPISODE_END = 8000;    // không còn luân phiên trong khoảng này -> hết đợt
+  const NOTIFY_GAP = 8000;
+  // Không đang xem app: theo cửa sổ thật từ phía app (window.__messbackAway) HOẶC theo WebKit.
+  const away = () => window.__messbackAway === true || document.hidden || !document.hasFocus();
 
-  // Thông báo dự phòng: trong WKWebView không có Web Push nên Messenger thường không tự
-  // gửi thông báo. Khi số tin chưa đọc tăng trong lúc người dùng không xem app, tự báo —
-  // trừ khi chính trang vừa tạo thông báo (tránh trùng).
-  const scheduleFallback = (n) => {
-    clearTimeout(fallbackTimer);
-    const at = Date.now();
-    fallbackTimer = setTimeout(() => {
-      if (lastPageNotification >= at - 1000) return;   // trang đã tự thông báo
-      if (!away() || last < n) return;                 // đã quay lại app / số đã giảm
-      const recent = Date.now() - altAt < 10000 ? altTitle : "";
-      invoke("notify", { title: recent || "Messenger", body: recent ? "" : `(${n})` });
-    }, 3000);
+  let last = -1;               // số đếm đã báo cho app
+  let lastTitle = null;
+  let lastCountAt = 0;         // lần cuối thấy tiêu đề "(n) …"
+  let otherTitle = "", otherAt = 0;   // tiêu đề không có số gần nhất
+  let zeroTimer = 0, episodeTimer = 0, countTimer = 0;
+  let episode = false;         // đang trong một đợt luân phiên
+  let lastNotify = 0;
+
+  const notifyOnce = (title, body) => {
+    const now = Date.now();
+    if (now - lastPageNotification < NOTIFY_GAP) return;  // trang đã tự thông báo
+    if (now - lastNotify < NOTIFY_GAP) return;
+    lastNotify = now;
+    invoke("notify", { title, body });
+  };
+
+  const setCount = (n) => {
+    if (n === last) return;
+    const rose = last >= 0 && n > last;
+    last = n;
+    invoke("set_unread", { count: n });
+    if (rose && away()) {
+      // chờ xem có câu luân phiên không (đợt luân phiên sẽ tự báo kèm tên người gửi)
+      clearTimeout(countTimer);
+      countTimer = setTimeout(() => {
+        if (!episode && away() && last >= n) notifyOnce("Messenger", `(${n})`);
+      }, ALT_WINDOW);
+    }
+  };
+
+  const alternation = (text) => {
+    clearTimeout(episodeTimer);
+    episodeTimer = setTimeout(() => { episode = false; }, EPISODE_END);
+    if (episode) return;
+    episode = true;
+    clearTimeout(countTimer);
+    if (away()) notifyOnce(text, "");
   };
 
   const updateBadge = () => {
     const title = (document.title || "").trim();
+    if (title === lastTitle) return;      // chỉ xử lý khi tiêu đề thực sự đổi
+    lastTitle = title;
+    const now = Date.now();
     const m = COUNT_RE.exec(title);
-    let n;
-    if (m) n = parseInt(m[1], 10);
-    else if (PLAIN_RE.test(title) || !title) n = 0;
-    else {
-      // tiêu đề luân phiên ("… đã nhắn tin cho bạn"): ghi nhớ, giữ nguyên số đếm
-      if (title !== altTitle) { altTitle = title; }
-      altAt = Date.now();
+    if (m) {
+      clearTimeout(zeroTimer);
+      lastCountAt = now;
+      setCount(parseInt(m[1], 10));
+      if (otherTitle && now - otherAt < ALT_WINDOW && !PLAIN_RE.test(otherTitle)) alternation(otherTitle);
       return;
     }
-    if (n !== last) {
-      if (last >= 0 && n > last && away()) scheduleFallback(n);
-      last = n;
-      invoke("set_unread", { count: n });
+    if (!title || PLAIN_RE.test(title)) {
+      clearTimeout(zeroTimer);
+      setCount(0);
+      return;
     }
+    // Tiêu đề không có số: có thể là câu luân phiên, hoặc tên đoạn chat (= hết tin chưa đọc).
+    otherTitle = title;
+    otherAt = now;
+    if (last > 0 && now - lastCountAt < ALT_WINDOW) alternation(title);
+    clearTimeout(zeroTimer);
+    zeroTimer = setTimeout(() => {
+      if (Date.now() - lastCountAt >= ALT_WINDOW) setCount(0);
+    }, ALT_WINDOW + 200);
   };
   setInterval(updateBadge, 1500);
   document.addEventListener("DOMContentLoaded", () => {

@@ -4,52 +4,85 @@ const src = fs.readFileSync(process.argv[2], "utf8");
 const calls = [];
 const state = { title: "Messenger", hidden: false, focus: true };
 class ET { addEventListener() {} dispatchEvent() {} }
+let tick;
 const document = {
   get title() { return state.title }, get hidden() { return state.hidden }, hasFocus: () => state.focus,
-  addEventListener: (ev, f) => { if (ev === "DOMContentLoaded") setTimeout(f, 0); },
-  querySelector: () => null,
+  addEventListener: () => {}, querySelector: () => null,
 };
-const ctx = { window: {}, document, EventTarget: ET, Event: class {}, setTimeout, clearTimeout, setInterval: () => 0,
+const ctx = { document, EventTarget: ET, Event: class {}, setTimeout, clearTimeout, setInterval: (f) => { tick = f; return 0; },
   navigator: {}, location: { href: "https://www.messenger.com/" }, URL, MutationObserver: class { observe() {} } };
-ctx.window = ctx; ctx.window.__TAURI_INTERNALS__ = { invoke: (c, a) => { calls.push([c, a]); return Promise.resolve(); } };
+ctx.window = ctx;
+ctx.window.__TAURI_INTERNALS__ = { invoke: (c, a) => { calls.push([c, a]); return Promise.resolve(); } };
 vm.createContext(ctx); vm.runInContext(src, ctx);
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Hàm updateBadge không lộ ra ngoài: kích hoạt qua setInterval giả -> gọi lại bằng cách chạy lại MutationObserver? Dùng mẹo: chạy DOMContentLoaded handler (gọi updateBadge).
-let tick;
-ctx.setInterval = (f) => { tick = f; return 0; };
-vm.runInContext("window.__messback__ = false;", ctx);
-ctx.window.__messback__ = undefined;
-vm.runInContext(src, ctx);
 const step = async (title, ms = 50) => { state.title = title; tick(); await sleep(ms); };
+const alternate = async (alt, count, times = 3) => { for (let i = 0; i < times; i++) { await step(alt, 700); await step(count, 700); } };
 const notifs = () => calls.filter((c) => c[0] === "notify").map((c) => c[1]);
 const unread = () => calls.filter((c) => c[0] === "set_unread").map((c) => c[1].count);
-let ok = true; const check = (name, cond) => { console.log((cond ? "PASS " : "FAIL ") + name); ok = ok && cond; };
+const away = () => { state.hidden = true; state.focus = false; };
+const back = () => { state.hidden = false; state.focus = true; };
+let ok = true;
+const check = (name, cond, extra = "") => { console.log((cond ? "PASS " : "FAIL ") + name + (cond ? "" : "  " + extra)); ok = ok && cond; };
+const reset = async () => { back(); await step("Messenger"); await sleep(9000); calls.length = 0; };
+
 (async () => {
   await step("Messenger");
-  // 1) người dùng đang xem app: không thông báo
-  await step("(1) Messenger", 3300);
-  check("no fallback while focused", notifs().length === 0);
-  await step("Messenger");
-  // 2) app ẩn: tiêu đề luân phiên không làm số về 0 (hết nhấp nháy) + có thông báo dự phòng
-  state.hidden = true; state.focus = false; calls.length = 0;
-  await step("(1) Messenger");
-  for (let i = 0; i < 3; i++) { await step("Giang đã nhắn tin cho bạn", 400); await step("(1) Messenger", 400); }
-  await sleep(1500);
-  check("badge does not flicker to 0", !unread().includes(0) && unread().join() === "1");
-  check("fallback notification once with alt title", notifs().length === 1 && notifs()[0].title === "Giang đã nhắn tin cho bạn");
+
+  // 1) đang xem app: không thông báo
+  calls.length = 0;
+  await step("(1) Messenger", 100); await alternate("Giang đã nhắn tin cho bạn", "(1) Messenger", 2); await sleep(4500);
+  check("1 no notification while user is looking", notifs().length === 0, JSON.stringify(notifs()));
+  await reset();
+
+  // 2) app ẩn: số Dock không nhấp nháy về 0, đúng một thông báo với câu của Messenger
+  away();
+  await step("(1) Messenger", 100); await alternate("Giang đã nhắn tin cho bạn", "(1) Messenger", 4); await sleep(500);
+  check("2a badge does not flicker to 0", unread().join() === "1", unread().join());
+  check("2b one notification with sender text", notifs().length === 1 && notifs()[0].title === "Giang đã nhắn tin cho bạn", JSON.stringify(notifs()));
+  await reset();
+
   // 3) trang tự tạo Notification -> không gửi trùng
-  calls.length = 0;
-  await step("(2) Messenger", 100);
+  away();
+  await step("(1) Messenger", 100);
   new ctx.window.Notification("Tú", { body: "hi" });
-  await sleep(3300);
-  check("no duplicate when page notified itself", notifs().length === 1 && notifs()[0].title === "Tú");
-  // 4) số giảm (đã đọc) -> không thông báo
-  calls.length = 0;
-  await step("(1) Messenger", 3300);
-  check("no notification when count decreases", notifs().length === 0);
-  // 5) không có tiêu đề luân phiên -> vẫn báo với số
-  calls.length = 0; await sleep(10500);
-  await step("(3) Messenger", 3300);
-  check("fallback without alt title uses count", notifs().length === 1 && notifs()[0].title === "Messenger" && notifs()[0].body === "(3)");
+  await alternate("Tú đã nhắn tin cho bạn", "(1) Messenger", 2); await sleep(4500);
+  check("3 no duplicate when the page notified itself", notifs().length === 1 && notifs()[0].title === "Tú", JSON.stringify(notifs()));
+  await reset();
+
+  // 4) LỖI 2: mở đoạn chat -> tiêu đề thành tên đoạn chat (không luân phiên) -> số về 0
+  await step("(2) Messenger", 100);
+  await step("Giang", 4600);
+  check("4 chat-name title clears the Dock badge", unread()[unread().length - 1] === 0, unread().join());
+  await reset();
+
+  // 5) LỖI 1: tin mới trong đoạn chat đã có tin chưa đọc (số không đổi) -> vẫn thông báo mỗi đợt
+  away();
+  await step("(1) Messenger", 100); await alternate("Giang đã nhắn tin cho bạn", "(1) Messenger", 2);
+  await sleep(9000);                                     // hết đợt 1
+  await alternate("Giang đã nhắn tin cho bạn", "(1) Messenger", 2); await sleep(300);
+  check("5 new episode with unchanged count notifies again", notifs().length === 2, JSON.stringify(notifs()));
+  await reset();
+
+  // 6) số tăng mà không có câu luân phiên -> "Messenger (n)"
+  away();
+  await step("(3) Messenger", 4500);
+  check("6 count rise without alt text uses count", notifs().length === 1 && notifs()[0].title === "Messenger" && notifs()[0].body === "(3)", JSON.stringify(notifs()));
+  await reset();
+
+  // 7) số giảm (đã đọc ở thiết bị khác) -> không thông báo, badge cập nhật
+  away();
+  await step("(2) Messenger", 4500); calls.length = 0;
+  await step("(1) Messenger", 4500);
+  check("7 decrease: no notification, badge updated", notifs().length === 0 && unread().join() === "1", JSON.stringify(notifs()) + " " + unread().join());
+
+  await reset();
+
+  // 8) WebKit báo nhầm "đang xem" nhưng cửa sổ thật đang ẩn (window.__messbackAway) -> vẫn báo
+  back(); ctx.window.__messbackAway = true;
+  await step("(1) Messenger", 100); await alternate("Linh đã nhắn tin cho bạn", "(1) Messenger", 2); await sleep(300);
+  check("8 native away flag overrides WebKit focus", notifs().length === 1 && notifs()[0].title === "Linh đã nhắn tin cho bạn", JSON.stringify(notifs()));
+  ctx.window.__messbackAway = false;
+
   process.exit(ok ? 0 : 1);
 })();
