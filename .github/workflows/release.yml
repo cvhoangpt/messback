@@ -133,6 +133,10 @@ jobs:
           cp dmg/*.dmg macos/Messback.app.tar.gz macos/Messback.app.tar.gz.sig "$OUT/"
           cd "$OUT"
           shasum -a 256 *.dmg Messback.app.tar.gz | tee SHA256SUMS.txt
+          # Short plain-text "what's new" for the in-app update dialog (from RELEASE_NOTES.md).
+          python3 "$GITHUB_WORKSPACE/src/.github/scripts/update_notes.py" "$GITHUB_WORKSPACE/src/RELEASE_NOTES.md" \
+            "$VERSION" "https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG" > update_notes.txt
+          cat update_notes.txt
           python3 - <<'PY'
           import json, os, datetime
           v = os.environ["VERSION"]; tag = os.environ["TAG"]; repo = os.environ["GITHUB_REPOSITORY"]
@@ -142,7 +146,7 @@ jobs:
           }
           json.dump({
               "version": v,
-              "notes": f"Release notes: https://github.com/{repo}/releases/tag/{tag}",
+              "notes": open("update_notes.txt", encoding="utf-8").read().strip(),
               "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
               # Apple silicon only. Intel installs (<= 0.2.4) find no "darwin-x86_64" entry:
               # their background check fails silently and they stay on 0.2.4.

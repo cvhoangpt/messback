@@ -185,6 +185,8 @@ static STRINGS: &[(&str, &str, &str, &str)] = &[
     ("update.available.title", "Có bản Messback mới", "A new version of Messback is available", "Une nouvelle version de Messback est disponible"),
     ("update.available.body", "Bản {0} đã sẵn sàng (bạn đang dùng {1}).", "Version {0} is ready (you have {1}).", "La version {0} est prête (vous avez la {1})."),
     ("update.available.ask", "Cập nhật ngay? Messback sẽ tự mở lại sau khi cài.", "Update now? Messback will restart after installing.", "Mettre à jour maintenant ? Messback redémarrera après l’installation."),
+    ("update.whats_new", "Có gì mới (tiếng Anh):", "What’s new:", "Nouveautés (en anglais) :"),
+    ("update.button.notes", "Xem chi tiết", "Release Notes", "Notes de version"),
     ("update.button.install", "Cập nhật", "Update", "Mettre à jour"),
     ("update.button.later", "Để sau", "Later", "Plus tard"),
     ("update.downloading.title", "Đang cập nhật Messback", "Updating Messback", "Mise à jour de Messback"),

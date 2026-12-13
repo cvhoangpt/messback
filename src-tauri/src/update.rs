@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::AppHandle;
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::i18n::{t, tf};
@@ -118,12 +118,75 @@ async fn check(app: &AppHandle, manual: bool) {
     }
 }
 
+/// Trang Releases của dự án: chỉ link bắt đầu bằng tiền tố này mới được mở từ hộp thoại.
+const RELEASES: &str = "https://github.com/cvhoangpt/messback/releases/";
+const MAX_LINES: usize = 8;
+const MAX_LINE: usize = 120;
+
+/// Bỏ ký tự điều khiển và ký tự đảo chiều (bidi) — notes đến từ latest.json, không có chữ ký.
+fn clean_line(s: &str) -> String {
+    s.chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(*c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .filter(|c| !matches!(c, '*' | '`'))
+        .collect::<String>()
+        .trim()
+        .to_string()
+}
+
+/// Notes của bản cập nhật -> (tóm tắt thuần văn bản, link trang phát hành).
+/// CI đã tóm tắt sẵn ("What's new:" + gạch đầu dòng + "Full release notes: <link>");
+/// ở đây chỉ làm sạch, giới hạn số dòng/độ dài, và tách link ra để mở bằng nút riêng.
+/// Hộp thoại là NSAlert (văn bản thuần), nên không có HTML/script nào được hiển thị.
+pub(crate) fn dialog_notes(body: Option<&str>, version: &str) -> (String, String) {
+    let mut url = None;
+    let mut lines: Vec<String> = Vec::new();
+    let mut dropped = 0usize;
+    for raw in body.unwrap_or_default().lines() {
+        let line = clean_line(raw);
+        if let Some(u) = line.split_whitespace().find(|w| w.starts_with(RELEASES)) {
+            let ok = u.len() <= 200 && !u.contains("..") && u.chars().all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c));
+            if ok && url.is_none() {
+                url = Some(u.to_string());
+            }
+            continue;
+        }
+        if line.contains("://") {
+            continue; // link khác: bỏ, không hiện
+        }
+        let line = line.trim_start_matches('#').trim();
+        if line.is_empty() || line.to_ascii_lowercase().starts_with("what's new") {
+            continue;
+        }
+        let line = match line.strip_prefix("- ").or_else(|| line.strip_prefix("• ")) {
+            Some(rest) => format!("• {}", rest.trim()),
+            None => line.to_string(),
+        };
+        if lines.len() >= MAX_LINES {
+            dropped += 1;
+            continue;
+        }
+        lines.push(if line.chars().count() > MAX_LINE {
+            format!("{}…", line.chars().take(MAX_LINE - 1).collect::<String>().trim_end())
+        } else {
+            line
+        });
+    }
+    if dropped > 0 {
+        lines.push("…".into());
+    }
+    let url = url.unwrap_or_else(|| format!("{RELEASES}tag/v{version}"));
+    (lines.join("\n"), url)
+}
+
 fn ask(app: AppHandle, update: Update) {
-    let notes = update
-        .body
-        .as_deref()
-        .map(|b| format!("\n\n{}", truncate(b.trim(), 600)))
-        .unwrap_or_default();
+    let (summary, url) = dialog_notes(update.body.as_deref(), &update.version);
+    let notes = if summary.is_empty() {
+        String::new()
+    } else {
+        format!("\n\n{}\n{}", t("update.whats_new"), summary)
+    };
     let msg = format!(
         "{}{}\n\n{}",
         tf("update.available.body", &[&update.version, &update.current_version]),
@@ -132,20 +195,43 @@ fn ask(app: AppHandle, update: Update) {
     );
     show_main(&app);
     let app2 = app.clone();
+    let install_label = t("update.button.install").to_string();
+    let notes_label = t("update.button.notes").to_string();
     app.dialog()
         .message(msg)
         .title(t("update.available.title"))
         .kind(MessageDialogKind::Info)
-        .buttons(MessageDialogButtons::OkCancelCustom(t("update.button.install").into(), t("update.button.later").into()))
-        .show(move |yes| {
-            if !yes {
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            install_label.clone(),
+            notes_label.clone(),
+            t("update.button.later").into(),
+        ))
+        .show_with_result(move |res| match res {
+            MessageDialogResult::Custom(l) if l == install_label => {
+                tauri::async_runtime::spawn(install(app2, update));
+            }
+            MessageDialogResult::Yes => {
+                tauri::async_runtime::spawn(install(app2, update));
+            }
+            MessageDialogResult::Custom(l) if l == notes_label => {
+                // Mở trang phát hành rồi hỏi lại, để đọc xong vẫn bấm Cập nhật được.
+                if let Ok(u) = tauri::Url::parse(&url) {
+                    crate::open_in_browser(&app2, &u);
+                }
+                ask(app2, update);
+            }
+            MessageDialogResult::No => {
+                if let Ok(u) = tauri::Url::parse(&url) {
+                    crate::open_in_browser(&app2, &u);
+                }
+                ask(app2, update);
+            }
+            _ => {
                 if let Ok(mut d) = DECLINED.lock() {
                     *d = Some(update.version.clone());
                 }
                 BUSY.store(false, Ordering::SeqCst);
-                return;
             }
-            tauri::async_runtime::spawn(install(app2, update));
         });
 }
 
@@ -178,5 +264,45 @@ async fn install(app: AppHandle, update: Update) {
             );
             BUSY.store(false, Ordering::SeqCst);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dialog_notes;
+
+    #[test]
+    fn ci_summary_is_kept_and_link_split_out() {
+        let body = "What's new:\n• Dock badge clears\n• A notification for every new message\n\nFull release notes: https://github.com/cvhoangpt/messback/releases/tag/v0.2.5";
+        let (s, url) = dialog_notes(Some(body), "0.2.5");
+        assert_eq!(s, "• Dock badge clears\n• A notification for every new message");
+        assert_eq!(url, "https://github.com/cvhoangpt/messback/releases/tag/v0.2.5");
+    }
+
+    #[test]
+    fn old_style_notes_fall_back_to_release_link() {
+        let (s, url) = dialog_notes(Some("Release notes: https://github.com/cvhoangpt/messback/releases/tag/v0.2.4"), "0.2.4");
+        assert_eq!(s, "");
+        assert_eq!(url, "https://github.com/cvhoangpt/messback/releases/tag/v0.2.4");
+        let (s, url) = dialog_notes(None, "1.0.0");
+        assert_eq!(s, "");
+        assert!(url.ends_with("/releases/tag/v1.0.0"));
+    }
+
+    #[test]
+    fn hostile_notes_are_sanitized_and_trimmed() {
+        let long = "x".repeat(500);
+        let mut body = format!("### **Bold** `code`\n- {long}\nevil \u{202e}txt\u{0007}\nclick https://evil.example/phish\nhttps://github.com/cvhoangpt/messback/releases/../../evil?a=<b>\n");
+        for i in 0..20 {
+            body.push_str(&format!("- item {i}\n"));
+        }
+        let (s, url) = dialog_notes(Some(&body), "0.2.5");
+        assert!(!s.contains("evil.example") && !s.contains('*') && !s.contains('`'));
+        assert!(!s.contains('\u{202e}') && !s.contains('\u{0007}'));
+        assert!(s.lines().all(|l| l.chars().count() <= 120));
+        assert!(s.lines().count() <= 9 && s.ends_with('…'));
+        assert!(s.starts_with("Bold code\n• xxx"));
+        // link có ký tự lạ bị bỏ -> dùng link mặc định
+        assert_eq!(url, "https://github.com/cvhoangpt/messback/releases/tag/v0.2.5");
     }
 }

@@ -26,6 +26,7 @@ waiting, one summary such as "You have 3 unread chats"); the page keeps running 
 - External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
 - **Automatic updates**: checks GitHub Releases on launch and on a schedule, asks before installing,
   and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
+  The update prompt lists a short summary of what's new, with a *Release Notes* button for the full details.
 - **Settings window** (*Messback → Cài đặt…*, Cmd+,): turn automatic update checks on/off and pick the
   interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
   request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
@@ -70,7 +71,10 @@ For each release:
 1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, update `RELEASE_NOTES.md`.
 2. Commit, then tag and push: `git tag v0.2.1 && git push origin main v0.2.1`.
 
-Release notes are written in English in `RELEASE_NOTES.md`. Editing that file on `main` later updates the
+Release notes are written in English in `RELEASE_NOTES.md`. Keep a `### What's new in <version>` section with
+one bullet per change, starting with a short bold lead-in (`- **Faster in the background:** …`): the release
+workflow turns those lead-ins into the summary shown in the in-app update prompt
+(`.github/scripts/update_notes.py`; test it with `python3 .github/scripts/update_notes.py RELEASE_NOTES.md <version> <url>`). Editing that file on `main` later updates the
 current version's Release text automatically (`.github/workflows/release-notes.yml`), without rebuilding.
 
 GitHub Actions (`.github/workflows/release.yml`) builds the Apple silicon app and publishes a Release with the
