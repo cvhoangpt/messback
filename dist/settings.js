@@ -6,6 +6,8 @@
   // --- Bản dịch (vi / en / fr) ---
   const I18N = {
     vi: {
+      mute: "Tắt thông báo", muteOff: "Không", mute1h: "Trong 1 giờ", mute8h: "Trong 8 giờ", muteForever: "Cho đến khi bật lại",
+      muteBadge: "Số tin chưa đọc trên Dock vẫn được cập nhật.",
       general: "Chung", language: "Ngôn ngữ", system: "Theo hệ thống",
       updates: "Cập nhật", autoUpdate: "Tự động kiểm tra bản mới", checkEvery: "Kiểm tra",
       every1: "Mỗi giờ", everyN: "Mỗi {n} giờ", every168: "Mỗi tuần",
@@ -26,6 +28,8 @@
       error: "Lỗi: ",
     },
     en: {
+      mute: "Mute notifications", muteOff: "Off", mute1h: "For 1 hour", mute8h: "For 8 hours", muteForever: "Until I turn them back on",
+      muteBadge: "The unread count on the Dock icon keeps updating.",
       general: "General", language: "Language", system: "System default",
       updates: "Updates", autoUpdate: "Automatically check for updates", checkEvery: "Check",
       every1: "Every hour", everyN: "Every {n} hours", every168: "Every week",
@@ -46,6 +50,8 @@
       error: "Error: ",
     },
     fr: {
+      mute: "Désactiver les notifications", muteOff: "Non", mute1h: "Pendant 1 heure", mute8h: "Pendant 8 heures", muteForever: "Jusqu’à ce que je les réactive",
+      muteBadge: "La pastille de messages non lus sur le Dock continue d’être mise à jour.",
       general: "Général", language: "Langue", system: "Langue du système",
       updates: "Mises à jour", autoUpdate: "Rechercher automatiquement les mises à jour", checkEvery: "Vérifier",
       every1: "Toutes les heures", everyN: "Toutes les {n} heures", every168: "Chaque semaine",
@@ -102,7 +108,26 @@
     $("auto").checked = settings.auto_update;
     $("nsound").checked = settings.notify_sound;
     $("nbadge").checked = settings.dock_badge;
+    renderMute();
     showStatus(status);
+  }
+
+  // Tắt thông báo: trạng thái do app tính (info.muted / info.mute_text), chỉ hiện bằng textContent.
+  function renderMute() {
+    const m = $("mute");
+    const opts = [["off", "muteOff"], ["1h", "mute1h"], ["8h", "mute8h"], ["forever", "muteForever"]]
+      .map(([v, k]) => new Option(tr(k), v));
+    if (info.muted) opts.splice(1, 0, new Option(String(info.mute_text || ""), "current"));
+    m.replaceChildren(...opts);
+    m.value = info.muted ? "current" : "off";
+    $("mutehint").textContent = info.muted ? tr("muteBadge") : "";
+    $("mutehintrow").hidden = !info.muted;
+  }
+
+  async function reloadInfo() {
+    info = await invoke("settings_get");
+    settings = info.settings;
+    render();
   }
 
   async function save(msg) {
@@ -152,6 +177,17 @@
     $("interval").addEventListener("change", (e) => { settings.update_interval_hours = Number(e.target.value); save(); });
     $("nsound").addEventListener("change", (e) => { settings.notify_sound = e.target.checked; save(); });
     $("nbadge").addEventListener("change", (e) => { settings.dock_badge = e.target.checked; save(); });
+    $("mute").addEventListener("change", async (e) => {
+      if (e.target.value === "current") return;
+      try {
+        info = await invoke("notif_mute", { mode: e.target.value });
+        settings = info.settings;
+        render();
+        flash(tr("saved"));
+      } catch (err) { flash(tr("saveFailed") + err); }
+    });
+    // Đổi từ menu Messback hoặc hết giờ tắt -> app báo vào đây.
+    window.__mbMuteChanged = () => { reloadInfo().catch(() => {}); };
     $("check").addEventListener("click", async (e) => {
       e.target.disabled = true;
       try { await invoke("update_check_now"); } finally { setTimeout(() => (e.target.disabled = false), 3000); }

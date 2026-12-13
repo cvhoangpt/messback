@@ -132,7 +132,17 @@ pub fn request() -> bool {
 }
 
 /// Hiện một thông báo. Không chặn.
+/// Thông báo thường (tin nhắn, tải xong…): bỏ qua khi người dùng đang tắt thông báo.
 pub fn show(app: &AppHandle, title: &str, body: &str) {
+    if crate::settings::muted() {
+        if selftest() { eprintln!("[selftest] NOTIFY-MUTED {}", truncate(title, 200)); }
+        return;
+    }
+    show_always(app, title, body);
+}
+
+/// Luôn hiện (nút "Gửi thông báo thử" trong Cài đặt).
+pub fn show_always(app: &AppHandle, title: &str, body: &str) {
     let title = truncate(title, 200);
     let body = truncate(body, 1000);
     if selftest() {

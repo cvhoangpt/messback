@@ -558,6 +558,25 @@ pub(crate) fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let autostart = CheckMenuItem::with_id(
         app, "autostart", t("menu.autostart"), true, autostart_on, None::<&str>,
     )?;
+    // Tắt thông báo: 1 giờ / 8 giờ / đến khi bật lại (đang tắt thì có dòng trạng thái + "Bật lại")
+    let mute_text = settings::mute_text();
+    let mute_info = MenuItem::with_id(app, "mute_info", mute_text.clone().unwrap_or_default(), false, None::<&str>)?;
+    let mute_off = MenuItem::with_id(app, "mute_off", t("mute.turn_on"), true, None::<&str>)?;
+    let mute_sep = PredefinedMenuItem::separator(app)?;
+    let mute_1h = MenuItem::with_id(app, "mute_1h", t("mute.for_1h"), true, None::<&str>)?;
+    let mute_8h = MenuItem::with_id(app, "mute_8h", t("mute.for_8h"), true, None::<&str>)?;
+    let mute_forever = MenuItem::with_id(app, "mute_forever", t("mute.forever"), true, None::<&str>)?;
+    let mut mute_items: Vec<&dyn tauri::menu::IsMenuItem<tauri::Wry>> = Vec::new();
+    if mute_text.is_some() {
+        mute_items.push(&mute_info);
+        mute_items.push(&mute_off);
+        mute_items.push(&mute_sep);
+    }
+    mute_items.push(&mute_1h);
+    mute_items.push(&mute_8h);
+    mute_items.push(&mute_forever);
+    let mute_title = if mute_text.is_some() { t("mute.menu_muted") } else { t("mute.menu") };
+    let mute_menu = Submenu::with_id_and_items(app, "mute", mute_title, true, &mute_items)?;
     let app_menu = Submenu::with_items(
         app,
         "Messback",
@@ -567,6 +586,7 @@ pub(crate) fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "check_update", t("menu.check_update"), true, None::<&str>)?,
             &MenuItem::with_id(app, "settings", t("menu.settings"), true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
+            &mute_menu,
             &autostart,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, Some(t("menu.hide")))?,
@@ -645,6 +665,7 @@ fn main() {
             settings::settings_get, settings::settings_set, settings::update_check_now,
             settings::notif_status, settings::notif_request, settings::notif_test,
             settings::notif_open_system_settings,
+            settings::notif_mute,
         ])
         .on_menu_event(|app, event| match event.id().as_ref() {
             "autostart" => {
@@ -681,6 +702,11 @@ fn main() {
             "show_main" => show_main(app),
             "check_update" => update::check_manual(app),
             "settings" => settings::open(app),
+            id @ ("mute_off" | "mute_1h" | "mute_8h" | "mute_forever") => {
+                if let Err(e) = settings::set_mute(app, &id["mute_".len()..]) {
+                    eprintln!("messback: không đổi được chế độ tắt thông báo: {e}");
+                }
+            }
             "quit" => graceful_quit(app),
             _ => {}
         })
@@ -690,6 +716,36 @@ fn main() {
             #[cfg(target_os = "macos")]
             prefer_overlay_scrollbars();
             settings::load(&handle);
+            settings::watch_mute_expiry(&handle);
+            // Selftest (MESSBACK_SELFTEST=mute): tắt/bật thông báo và kiểm tra thông báo bị chặn/được qua.
+            #[cfg(debug_assertions)]
+            if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("mute") {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let menu_title = |h: &AppHandle| {
+                        h.menu().and_then(|m| m.items().ok()).and_then(|items| {
+                            items.iter().find_map(|i| i.as_submenu().and_then(|s| s.get("mute")))
+                        }).and_then(|i| i.as_submenu().and_then(|s| s.text().ok())).unwrap_or_default()
+                    };
+                    eprintln!("[selftest] MUTE-START muted={} menu={}", settings::muted(), menu_title(&h));
+                    notify::show(&h, "Msg", "before mute");
+                    let _ = settings::set_mute(&h, "1h");
+                    std::thread::sleep(Duration::from_millis(500));
+                    eprintln!("[selftest] MUTE-1H muted={} text={:?} menu={}", settings::muted(), settings::mute_text(), menu_title(&h));
+                    notify::show(&h, "Msg", "while muted");
+                    notify::show_always(&h, "Messback", "test notification while muted");
+                    let _ = settings::set_mute(&h, "forever");
+                    std::thread::sleep(Duration::from_millis(500));
+                    eprintln!("[selftest] MUTE-FOREVER text={:?}", settings::mute_text());
+                    eprintln!("[selftest] MUTE-BAD {:?}", settings::set_mute(&h, "999h").err());
+                    let _ = settings::set_mute(&h, "off");
+                    std::thread::sleep(Duration::from_millis(500));
+                    eprintln!("[selftest] MUTE-OFF muted={} menu={}", settings::muted(), menu_title(&h));
+                    notify::show(&h, "Msg", "after unmute");
+                    eprintln!("[selftest] MUTE-DONE");
+                });
+            }
             // Thông báo qua UNUserNotificationCenter; lần đầu chạy thì xin quyền.
             notify::init(!selftest());
             #[cfg(target_os = "macos")]

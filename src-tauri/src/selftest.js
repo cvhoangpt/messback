@@ -85,6 +85,7 @@
       ["notif_request", {}],
       ["notif_test", {}],
       ["notif_open_system_settings", {}],
+      ["notif_mute", { mode: "forever" }],
       ["plugin:app|version", {}],
       ["plugin:window|hide", { label: "main" }],
       ["plugin:webview|print", { label: "main" }],

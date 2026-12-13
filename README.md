@@ -46,6 +46,9 @@ later versions are Apple silicon only, and Intel installs simply stay on 0.2.4.
   waiting, one summary such as "You have 3 unread chats"); the page keeps running when the window is hidden.
   Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
   clicking one opens Messback).
+- 🔕 **Mute notifications** for 1 hour, 8 hours or until you turn them back on (*Messback → Mute Notifications*,
+  or in Settings). The choice survives restarts; while muted there are no banners or sounds, but the unread count
+  on the Dock icon keeps updating.
 - 🪟 **Keeps running when the window is closed**; click the Dock icon or press Cmd+0 to bring it back.
   Optional launch at login. Quit (Cmd+Q) exits completely.
 - 🔗 External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
@@ -56,7 +59,7 @@ later versions are Apple silicon only, and Intel installs simply stay on 0.2.4.
 - ⚙️ **Settings window** (*Messback → Settings…*, Cmd+,): turn automatic update checks on/off and pick the
   interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
   request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
-  and turn the notification sound and the unread badge on the Dock icon on/off.
+  mute notifications, and turn the notification sound and the unread badge on the Dock icon on/off.
   Settings are stored in `~/Library/Application Support/com.cvh.messback/settings.json`.
 - 🌐 **Languages**: Vietnamese, English and French for the app's own menus, dialogs, notifications and
   Settings window (Messenger's page follows your Facebook language). Defaults to the macOS language
@@ -118,6 +121,7 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `login`: reports whether the page is signed in.
 - `cookie`: session-cookie persistence (use with `MESSBACK_HOME=about:blank`).
 - `settings`: opens the Settings window and exercises its commands (results in the log).
+- `mute`: mutes for 1 hour / until turned back on / unmutes and checks which notifications get through.
 - `notify`: simulates an incoming message while the window is hidden and checks a notification is sent.
 - With `MESSBACK_HIDE_AFTER=<seconds>` the main window hides itself (like closing it), to test background behaviour.
 - `update`: checks for an update after 5 s and installs it without asking (use a test build whose

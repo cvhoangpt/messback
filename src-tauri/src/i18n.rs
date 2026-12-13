@@ -170,6 +170,15 @@ static STRINGS: &[(&str, &str, &str, &str)] = &[
     ("window.call", "Messback – Cuộc gọi", "Messback – Call", "Messback – Appel"),
     ("window.update", "Cập nhật Messback", "Messback Update", "Mise à jour de Messback"),
     ("window.settings", "Cài đặt Messback", "Messback Settings", "Réglages de Messback"),
+    // --- Tắt thông báo ---
+    ("mute.menu", "Tắt thông báo", "Mute Notifications", "Désactiver les notifications"),
+    ("mute.menu_muted", "Thông báo: đang tắt", "Notifications: Muted", "Notifications : désactivées"),
+    ("mute.for_1h", "Trong 1 giờ", "For 1 Hour", "Pendant 1 heure"),
+    ("mute.for_8h", "Trong 8 giờ", "For 8 Hours", "Pendant 8 heures"),
+    ("mute.forever", "Cho đến khi bật lại", "Until I Turn Them Back On", "Jusqu’à ce que je les réactive"),
+    ("mute.turn_on", "Bật lại thông báo", "Turn Notifications Back On", "Réactiver les notifications"),
+    ("mute.status_until", "Đã tắt đến {0}", "Muted until {0}", "Désactivées jusqu’à {0}"),
+    ("mute.status_forever", "Đã tắt cho đến khi bạn bật lại", "Muted until you turn them back on", "Désactivées jusqu’à ce que vous les réactiviez"),
     // --- Tải file ---
     ("download.done.title", "Đã tải xong", "Download complete", "Téléchargement terminé"),
     ("download.done.body", "{0} đã lưu vào Downloads", "{0} was saved to Downloads", "{0} a été enregistré dans Téléchargements"),

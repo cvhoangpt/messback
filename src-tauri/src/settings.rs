@@ -29,6 +29,9 @@ pub struct Settings {
     pub dock_badge: bool,
     /// Ngôn ngữ giao diện của app: "system" | "vi" | "en" | "fr".
     pub language: String,
+    /// Tắt thông báo đến thời điểm này (giây Unix). 0 = không tắt, MUTE_FOREVER = đến khi bật lại.
+    /// Chỉ đổi qua set_mute() (menu hoặc lệnh notif_mute), settings_set giữ nguyên giá trị này.
+    pub mute_until: u64,
 }
 
 impl Default for Settings {
@@ -39,6 +42,7 @@ impl Default for Settings {
             notify_sound: true,
             dock_badge: true,
             language: "system".into(),
+            mute_until: 0,
         }
     }
 }
@@ -98,7 +102,7 @@ pub fn open(app: &AppHandle) {
     }
     let built = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("settings.html".into()))
         .title(crate::i18n::t("window.settings"))
-        .inner_size(480.0, 600.0)
+        .inner_size(480.0, 680.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -124,6 +128,10 @@ pub fn open(app: &AppHandle) {
               try { r.status = await inv("notif_status"); } catch (e) { r.status = "ERR " + e; }
               try { await inv("notif_test"); r.test = "ok"; } catch (e) { r.test = "ERR " + e; }
               try { await inv("notif_open_system_settings"); r.open = "ok"; } catch (e) { r.open = "ERR " + e; }
+              try { const m = await inv("notif_mute", { mode: "8h" }); r.mute = m.muted + " " + m.mute_text + " | ui=" + document.getElementById("mute").selectedOptions[0].textContent; } catch (e) { r.mute = "ERR " + e; }
+              try { const k = await inv("settings_set", { settings: { auto_update: true, update_interval_hours: 6, notify_sound: true, dock_badge: true, language: "system", mute_until: 0 } }); r.keepMute = k.mute_until > 0; } catch (e) { r.keepMute = "ERR " + e; }
+              try { await inv("notif_mute", { mode: "bogus" }); r.muteBad = "ACCEPTED(FAIL)"; } catch (e) { r.muteBad = "rejected"; }
+              try { r.unmute = (await inv("notif_mute", { mode: "off" })).muted; } catch (e) { r.unmute = "ERR " + e; }
               try { await inv("notify", { title: "x", body: "y" }); r.notify = "ALLOWED(FAIL)"; } catch (e) { r.notify = "denied"; }
               try { await inv("plugin:opener|open_url", { url: "https://example.com" }); r.opener = "ALLOWED(FAIL)"; } catch (e) { r.opener = "denied"; }
               r.toggles = [document.getElementById("nsound").checked, document.getElementById("nbadge").checked].join(",");
@@ -159,6 +167,9 @@ pub struct Info {
     lang: &'static str,
     /// Ngôn ngữ của macOS (để ghi "Theo hệ thống (…)").
     system_lang: &'static str,
+    /// Đang tắt thông báo và mô tả ("Đã tắt đến 14:30"…), đã dịch.
+    muted: bool,
+    mute_text: Option<String>,
 }
 
 #[tauri::command]
@@ -170,13 +181,16 @@ pub fn settings_get(app: AppHandle, webview: Webview) -> Result<Info, String> {
         intervals: INTERVALS.to_vec(),
         lang: crate::i18n::lang().code(),
         system_lang: crate::i18n::system_lang().code(),
+        muted: muted(),
+        mute_text: mute_text(),
     })
 }
 
 #[tauri::command]
 pub fn settings_set(app: AppHandle, webview: Webview, settings: Settings) -> Result<Settings, String> {
     only_settings(&webview)?;
-    let s = settings.sanitized();
+    let mut s = settings.sanitized();
+    s.mute_until = get().mute_until; // đổi qua notif_mute, không qua đây
     save(&app, &s)?;
     let lang_changed = get().language != s.language;
     if let Ok(mut c) = CURRENT.write() {
@@ -235,7 +249,7 @@ pub async fn notif_request(webview: Webview) -> Result<String, String> {
 #[tauri::command]
 pub fn notif_test(app: AppHandle, webview: Webview) -> Result<(), String> {
     only_settings(&webview)?;
-    crate::notify::show(&app, "Messback", crate::i18n::t("notify.test"));
+    crate::notify::show_always(&app, "Messback", crate::i18n::t("notify.test"));
     Ok(())
 }
 
@@ -256,6 +270,133 @@ pub fn notif_open_system_settings(app: AppHandle, webview: Webview) -> Result<()
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+// ---------- Tắt thông báo (Mute) ----------
+
+pub const MUTE_FOREVER: u64 = u64::MAX;
+/// Các lựa chọn: (mã, số giờ; 0 = tắt mute, None = đến khi bật lại)
+pub const MUTE_CHOICES: [(&str, Option<u64>); 4] = [("off", Some(0)), ("1h", Some(1)), ("8h", Some(8)), ("forever", None)];
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn is_muted(until: u64, now: u64) -> bool {
+    until == MUTE_FOREVER || until > now
+}
+
+/// Đang tắt thông báo tin nhắn? (số đếm Dock vẫn chạy bình thường)
+pub fn muted() -> bool {
+    is_muted(get().mute_until, now_secs())
+}
+
+/// "Đã tắt đến <giờ>" / "Đã tắt cho đến khi bạn bật lại", hoặc None nếu không tắt.
+pub fn mute_text() -> Option<String> {
+    let until = get().mute_until;
+    if !is_muted(until, now_secs()) {
+        return None;
+    }
+    Some(if until == MUTE_FOREVER {
+        crate::i18n::t("mute.status_forever").to_string()
+    } else {
+        crate::i18n::tf("mute.status_until", &[&format_time(until)])
+    })
+}
+
+/// Giờ theo kiểu của ngôn ngữ app, kèm "hôm nay/ngày mai" (NSDateFormatter, relative).
+#[cfg(target_os = "macos")]
+fn format_time(secs: u64) -> String {
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::NSString;
+    unsafe {
+        let (Some(fc), Some(dc), Some(lc)) =
+            (AnyClass::get(c"NSDateFormatter"), AnyClass::get(c"NSDate"), AnyClass::get(c"NSLocale"))
+        else {
+            return secs.to_string();
+        };
+        let f: *mut AnyObject = objc2::msg_send![fc, new];
+        let Some(f) = f.as_ref() else { return secs.to_string() };
+        let id = NSString::from_str(crate::i18n::lang().code());
+        let loc: *mut AnyObject = objc2::msg_send![lc, localeWithLocaleIdentifier: &*id];
+        let _: () = objc2::msg_send![f, setLocale: loc];
+        let d: *mut AnyObject = objc2::msg_send![dc, dateWithTimeIntervalSince1970: secs as f64];
+        // Hôm nay: chỉ giờ ("19:54"); ngày khác: kèm ngày tương đối ("ngày mai 02:54").
+        let cal_cls = AnyClass::get(c"NSCalendar");
+        let today = cal_cls.is_some_and(|c| {
+            let cal: *mut AnyObject = objc2::msg_send![c, currentCalendar];
+            let b: Bool = objc2::msg_send![cal, isDateInToday: d];
+            b.as_bool()
+        });
+        let _: () = objc2::msg_send![f, setDateStyle: if today { 0usize } else { 2usize }];
+        let _: () = objc2::msg_send![f, setTimeStyle: 1usize]; // short
+        let _: () = objc2::msg_send![f, setDoesRelativeDateFormatting: Bool::YES];
+        let s: *mut NSString = objc2::msg_send![f, stringFromDate: d];
+        let out = s.as_ref().map(|s| s.to_string()).unwrap_or_default();
+        let _: () = objc2::msg_send![f, release];
+        out
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn format_time(secs: u64) -> String {
+    secs.to_string()
+}
+
+/// Đặt chế độ tắt thông báo: "off" | "1h" | "8h" | "forever". Lưu, dựng lại menu,
+/// báo cửa sổ Cài đặt (nếu đang mở) và hẹn giờ cập nhật lại khi hết hạn.
+pub fn set_mute(app: &AppHandle, mode: &str) -> Result<Settings, String> {
+    let (_, hours) = MUTE_CHOICES.iter().find(|(m, _)| *m == mode).ok_or("invalid mode")?;
+    let until = match hours {
+        Some(0) => 0,
+        Some(h) => now_secs() + h * 3600,
+        None => MUTE_FOREVER,
+    };
+    let mut s = get();
+    s.mute_until = until;
+    save(app, &s)?;
+    if let Ok(mut c) = CURRENT.write() {
+        *c = Some(s.clone());
+    }
+    if selftest() { eprintln!("[selftest] MUTE {mode} until={until} muted={}", muted()); }
+    mute_changed(app);
+    watch_mute_expiry(app);
+    Ok(s)
+}
+
+fn mute_changed(app: &AppHandle) {
+    crate::rebuild_menu(app);
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.eval("window.__mbMuteChanged && window.__mbMuteChanged()");
+    }
+}
+
+/// Khi hết hạn tắt thông báo: dựng lại menu / cửa sổ Cài đặt để hiện đúng trạng thái.
+/// Kiểm tra theo đồng hồ thật mỗi phút (máy ngủ thì thread::sleep không tính giờ).
+pub fn watch_mute_expiry(app: &AppHandle) {
+    let until = get().mute_until;
+    if until == 0 || until == MUTE_FOREVER || until <= now_secs() {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || loop {
+        let now = now_secs();
+        if get().mute_until != until {
+            return; // đã đổi chế độ, hẹn giờ khác lo
+        }
+        if now >= until {
+            mute_changed(&app);
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_secs((until - now).min(60)));
+    });
+}
+
+#[tauri::command]
+pub fn notif_mute(app: AppHandle, webview: Webview, mode: String) -> Result<Info, String> {
+    only_settings(&webview)?;
+    set_mute(&app, &mode)?;
+    settings_get(app, webview)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,7 +404,7 @@ mod tests {
     #[test]
     fn old_file_gets_new_defaults() {
         let s: Settings = serde_json::from_str(r#"{"auto_update":false,"update_interval_hours":24}"#).unwrap();
-        assert_eq!(s, Settings { auto_update: false, update_interval_hours: 24, notify_sound: true, dock_badge: true, language: "system".into() });
+        assert_eq!(s, Settings { auto_update: false, update_interval_hours: 24, notify_sound: true, dock_badge: true, language: "system".into(), mute_until: 0 });
     }
 
     #[test]
@@ -273,5 +414,18 @@ mod tests {
         assert_eq!(s.language, "system");
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn mute_states() {
+        use super::{is_muted, MUTE_FOREVER};
+        assert!(!is_muted(0, 1_000));
+        assert!(is_muted(MUTE_FOREVER, 1_000));
+        assert!(is_muted(2_000, 1_000));
+        assert!(!is_muted(1_000, 1_000));
+        assert!(!is_muted(500, 1_000));
+        // file cũ không có mute_until -> không tắt
+        let s: super::Settings = serde_json::from_str(r#"{"auto_update":true}"#).unwrap();
+        assert_eq!(s.mute_until, 0);
     }
 }

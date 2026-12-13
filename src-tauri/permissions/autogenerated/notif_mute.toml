@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-notif-mute"
+description = "Enables the notif_mute command without any pre-configured scope."
+commands.allow = ["notif_mute"]
+
+[[permission]]
+identifier = "deny-notif-mute"
+description = "Denies the notif_mute command without any pre-configured scope."
+commands.deny = ["notif_mute"]
