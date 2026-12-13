@@ -2,6 +2,9 @@
 
 A lightweight Messenger (messenger.com) desktop app for macOS, built with Rust + Tauri 2 (WKWebView).
 
+> Messback is an unofficial app. It is not affiliated with, endorsed by or sponsored by Meta.
+> Messenger and Facebook are trademarks of Meta Platforms, Inc.
+
 ## Download
 Get the latest `.dmg` for **Macs with Apple silicon** (M1 or later) from
 [Releases](https://github.com/cvhoangpt/messback/releases/latest).
@@ -100,3 +103,11 @@ Messback: `cargo tauri build --debug --bundles app --config '{"identifier":"com.
 
 Self-test code is not compiled into release builds. The unread-count/notification logic of `src/inject.js`
 also has a Node test: `node src-tauri/tests-js/inject_test.js src-tauri/src/inject.js`.
+
+## License
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+Contributions are accepted under the same terms.
+
+Third-party crate licenses are listed in [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt), which is also
+bundled inside the app (`Messback.app/Contents/Resources/`). Regenerate it after changing dependencies:
+`python3 scripts/third_party_licenses.py > THIRD_PARTY_LICENSES.txt`.

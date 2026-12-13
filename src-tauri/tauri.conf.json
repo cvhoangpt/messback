@@ -35,7 +35,10 @@
     "resources": {
       "locales/en.lproj/InfoPlist.strings": "en.lproj/InfoPlist.strings",
       "locales/vi.lproj/InfoPlist.strings": "vi.lproj/InfoPlist.strings",
-      "locales/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings"
+      "locales/fr.lproj/InfoPlist.strings": "fr.lproj/InfoPlist.strings",
+      "../LICENSE-MIT": "LICENSE-MIT",
+      "../LICENSE-APACHE": "LICENSE-APACHE",
+      "../THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt"
     }
   },
   "plugins": {
