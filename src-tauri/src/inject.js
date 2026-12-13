@@ -158,7 +158,8 @@
       if (Date.now() - lastCountAt >= ALT_WINDOW) setCount(0);
     }, ALT_WINDOW + 200);
   };
-  setInterval(updateBadge, 1500);
+  // Tiêu đề do MutationObserver theo dõi; chỉ giữ một lượt dự phòng thưa (trước: mỗi 1,5 s).
+  setInterval(updateBadge, 30000);
   document.addEventListener("DOMContentLoaded", () => {
     updateBadge();
     const t = document.querySelector("head");

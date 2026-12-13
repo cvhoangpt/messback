@@ -84,6 +84,7 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `cookie`: session-cookie persistence (use with `MESSBACK_HOME=about:blank`).
 - `settings`: opens the Settings window and exercises its commands (results in the log).
 - `notify`: simulates an incoming message while the window is hidden and checks a notification is sent.
+- With `MESSBACK_HIDE_AFTER=<seconds>` the main window hides itself (like closing it), to test background behaviour.
 - `update`: checks for an update after 5 s and installs it without asking (use a test build whose
   updater endpoint points to a local server).
 

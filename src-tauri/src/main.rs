@@ -368,6 +368,10 @@ fn keep_running_when_hidden(window: &tauri::WebviewWindow) {
         if prefs.is_null() {
             return;
         }
+        // Cần tắt CẢ HAI. Đã thử chỉ tắt "AutoIncreases" để WebKit được tạm dừng tiến trình khi
+        // ẩn (energy 1.50 -> 0.78): khi app ở nền hoặc mở ẩn cùng macOS, JavaScript của trang bị
+        // treo -> không xử lý tin mới, không có thông báo. Chi phí giữ trang chạy khi ẩn
+        // (~1.3–1.6 energy impact, tương đương lúc cửa sổ đang hiện) là chấp nhận được.
         let calls: [(&std::ffi::CStr, bool); 2] = [
             (c"_setPageVisibilityBasedProcessSuppressionEnabled:", false),
             (c"_setHiddenPageDOMTimerThrottlingAutoIncreases:", false),
@@ -456,8 +460,21 @@ fn truncate(s: &str, max: usize) -> String {
 
 #[tauri::command]
 fn notify(app: AppHandle, title: String, body: String) {
+    // Vừa báo tổng hợp "Bạn có n đoạn chat chưa đọc" lúc mở app -> bỏ qua thông báo từ trang
+    // trong LAUNCH_QUIET (trang và app tự tính giờ riêng nên có thể báo trùng).
+    // (dòng log của selftest có tiêu đề "SELFTEST"/"CSS"…: luôn cho qua)
+    let selftest_log = selftest() && title.chars().all(|c| c.is_ascii_uppercase());
+    if let Some(at) = LAUNCH_SUMMARY_AT.get().filter(|_| !selftest_log) {
+        if at.elapsed() < LAUNCH_QUIET {
+            if selftest() { eprintln!("[selftest] NOTIFY suppressed (launch summary just sent): {title}"); }
+            return;
+        }
+    }
     notify::show(&app, &title, &body);
 }
+
+static LAUNCH_SUMMARY_AT: OnceLock<std::time::Instant> = OnceLock::new();
+const LAUNCH_QUIET: Duration = Duration::from_secs(30);
 
 #[tauri::command]
 fn set_unread(app: AppHandle, count: u32) {
@@ -485,6 +502,7 @@ fn launch_summary(app: &AppHandle, count: u32) {
         return;
     }
     DONE.store(true, Ordering::SeqCst);
+    let _ = LAUNCH_SUMMARY_AT.set(Instant::now());
     let n = count.to_string();
     let body = if count == 1 {
         i18n::t("notify.unread_on_launch_one").to_string()
@@ -804,6 +822,7 @@ fn main() {
             media::install(&main_window);
             #[cfg(target_os = "macos")]
             keep_running_when_hidden(&main_window);
+            #[cfg(target_os = "macos")]
             // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
             update::start_background(&handle);
             #[cfg(debug_assertions)]
@@ -817,17 +836,33 @@ fn main() {
                 std::thread::spawn(move || {
                     let mut tick: u32 = 0;
                     loop {
-                        std::thread::sleep(Duration::from_secs(if selftest() { 5 } else { 15 }));
+                        // Mỗi 60 s (trước: 15 s). Lúc tải trang và lúc thoát vẫn lưu ngay.
+                        std::thread::sleep(Duration::from_secs(if selftest() { 5 } else { 60 }));
                         if QUITTING.load(Ordering::SeqCst) { break; }
                         persist_session_cookies(&bg);
-                        // ~2 phút ép ghi đĩa 1 lần: cookie server mới đặt/xoay vòng (xs...) không
-                        // mất khi Force Quit / mất điện.
+                        // ~10 phút ép ghi đĩa 1 lần: cookie server mới đặt/xoay vòng (xs...) không
+                        // mất khi Force Quit / mất điện. (persist_session_cookies tự ép ghi khi
+                        // vừa chuyển cookie.)
                         tick = tick.wrapping_add(1);
                         #[cfg(target_os = "macos")]
-                        if tick.is_multiple_of(8) {
+                        if tick.is_multiple_of(10) {
                             cookies::flush_to_disk(&bg);
                         }
                     }
+                });
+            }
+            // Selftest: tự ẩn cửa sổ chính sau N giây (giống bấm nút đỏ)
+            #[cfg(debug_assertions)]
+            if let Some(secs) = std::env::var("MESSBACK_HIDE_AFTER").ok().filter(|_| selftest()).and_then(|v| v.parse().ok()) {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(secs));
+                    eprintln!("[selftest] HIDE main window");
+                    let h2 = h.clone();
+                    let _ = h.run_on_main_thread(move || {
+                        if let Some(w) = h2.get_webview_window("main") { let _ = w.hide(); }
+                        set_away(&h2, true);
+                    });
                 });
             }
             // Selftest: tự gọi đường thoát của Cmd+Q sau N giây
