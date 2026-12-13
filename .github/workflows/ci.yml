@@ -1,0 +1,79 @@
+# Checks every pushed branch (and main) before it is merged or released:
+# clippy (warnings are errors), Rust unit tests, the inject.js Node test, the release-notes
+# summary script, and a debug build of the app bundle for Apple silicon. Nothing is published
+# and no signing secrets are used.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    steps:
+      # SHA-256 repository: plain git clone (actions/checkout does not support it yet)
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch "${{ github.ref_name }}" \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
+          cd src && git log -1 --format='%H %s'
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+
+      # Restores the cache that cache-warm.yml saves on main; branch runs never write it.
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2.9.3   # node24
+        with:
+          workspaces: "src/src-tauri -> target.noindex"
+          shared-key: messback-macos-aarch64
+          save-if: false
+
+      - name: Clippy
+        working-directory: src/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests
+        working-directory: src/src-tauri
+        run: cargo test
+
+      - name: inject.js test
+        working-directory: src/src-tauri
+        run: node tests-js/inject_test.js src/inject.js
+
+      - name: Release-notes summary
+        working-directory: src
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          python3 .github/scripts/update_notes.py RELEASE_NOTES.md "$VERSION" "https://github.com/${{ github.repository }}/releases/tag/v$VERSION" | tee notes.txt
+          [ "$(wc -c < notes.txt)" -lt 600 ] || { echo "::error::update notes longer than 600 characters"; exit 1; }
+
+      - name: Install cargo-binstall
+        uses: cargo-bins/cargo-binstall@v1.10.22   # composite (shell), no Node
+
+      - name: Install tauri-cli
+        run: |
+          if ! cargo tauri --version 2>/dev/null | grep -q "^tauri-cli 2.13.0$"; then
+            cargo binstall -y --force tauri-cli@2.13.0 || cargo install tauri-cli --version "=2.13.0" --locked --force
+          fi
+
+      # Debug app bundle, separate identifier, no updater signing (no secrets on branches).
+      - name: Build app (debug)
+        working-directory: src/src-tauri
+        run: |
+          cargo tauri build --debug --bundles app --target aarch64-apple-darwin \
+            --config '{"identifier":"com.cvh.messback.dev","bundle":{"createUpdaterArtifacts":false}}'
+          codesign -v --deep --strict target.noindex/aarch64-apple-darwin/debug/bundle/macos/Messback.app

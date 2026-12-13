@@ -101,7 +101,11 @@ One-time setup: add two repository secrets (*Settings → Secrets and variables 
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (contents of `~/.tauri/messback.key.password`).
 Never commit these files.
 
-For each release:
+Day-to-day: work happens on `feat/…` / `fix/…` branches. Every branch push runs
+`.github/workflows/ci.yml` (clippy, unit tests, the inject.js test and a debug app build); changes reach
+`main` through a pull request once CI passes, so `main` is always releasable.
+
+For each release (from `main`):
 1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, update `RELEASE_NOTES.md`.
 2. Commit, then tag and push: `git tag v0.2.1 && git push origin main v0.2.1`.
 
