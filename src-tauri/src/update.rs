@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tauri::AppHandle;
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -53,6 +54,89 @@ pub fn start_background(app: &AppHandle) {
     });
 }
 
+// ---------- Cửa sổ tiến trình nhỏ ("Đang kiểm tra…", "Đang tải 42%", "Đang cài…") ----------
+// Trang cục bộ dist/progress.html, KHÔNG có capability (không gọi được lệnh nào của app);
+// app chỉ đẩy trạng thái vào bằng eval với chuỗi JSON (trang hiển thị bằng textContent).
+
+const PROGRESS: &str = "update-progress";
+/// Trạng thái hiện tại (JSON) để đẩy lại khi trang vừa tải xong.
+static PROGRESS_STATE: Mutex<Option<String>> = Mutex::new(None);
+/// Lúc cửa sổ hiện, để không đóng quá nhanh (tránh nháy).
+static PROGRESS_SINCE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+const PROGRESS_MIN: Duration = Duration::from_millis(700);
+
+fn push_progress(w: &tauri::WebviewWindow, state: &str) {
+    let _ = w.eval(format!("window.__mbProgress && window.__mbProgress({state})"));
+}
+
+/// Hiện/cập nhật cửa sổ tiến trình. `pct` = None -> thanh chạy không xác định.
+fn progress(app: &AppHandle, text: &str, pct: Option<u8>) {
+    let state = serde_json::json!({ "text": text, "pct": pct, "lang": crate::i18n::lang().code() }).to_string();
+    if let Ok(mut s) = PROGRESS_STATE.lock() {
+        *s = Some(state.clone());
+    }
+    if selftest() { eprintln!("[selftest] UPDATE-PROGRESS {text} {pct:?}"); }
+    if let Some(w) = app.get_webview_window(PROGRESS) {
+        push_progress(&w, &state);
+        return;
+    }
+    if let Ok(mut s) = PROGRESS_SINCE.lock() {
+        *s = Some(std::time::Instant::now());
+    }
+    // Tạo trên luồng chính. progress_close() cũng huỷ qua luồng chính, nên thứ tự
+    // tạo -> huỷ luôn được giữ (hàng đợi FIFO), kể cả khi kiểm tra xong rất nhanh.
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if app2.get_webview_window(PROGRESS).is_some() {
+            return;
+        }
+        let built = WebviewWindowBuilder::new(&app2, PROGRESS, WebviewUrl::App("progress.html".into()))
+            .title(t("window.update"))
+            .inner_size(380.0, 92.0)
+            .resizable(false)
+            .minimizable(false)
+            .maximizable(false)
+            .center()
+            .focused(true)
+            .on_navigation(|u| matches!(u.scheme(), "tauri" | "about") || u.host_str() == Some("tauri.localhost"))
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+            .on_page_load(|w, p| {
+                if p.event() == PageLoadEvent::Finished {
+                    if let Some(st) = PROGRESS_STATE.lock().ok().and_then(|s| s.clone()) {
+                        push_progress(&w, &st);
+                    }
+                }
+            })
+            .build();
+        if let Ok(w) = built {
+            let _ = w.set_focus();
+        }
+    });
+}
+
+/// Đóng cửa sổ tiến trình (chờ cho đủ PROGRESS_MIN kể từ lúc hiện để không bị nháy).
+fn progress_close(app: &AppHandle) {
+    let since = PROGRESS_SINCE.lock().ok().and_then(|s| *s);
+    if let Some(left) = since.and_then(|t| PROGRESS_MIN.checked_sub(t.elapsed())) {
+        std::thread::sleep(left);
+    }
+    if let Ok(mut s) = PROGRESS_STATE.lock() {
+        *s = None;
+    }
+    // Huỷ hẳn trên luồng chính và chờ xong, để lần progress() kế tiếp tạo cửa sổ mới
+    // chứ không dùng lại cửa sổ đang đóng dở (sẽ trắng trơn).
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = app2.get_webview_window(PROGRESS) {
+            let _ = w.destroy();
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.recv_timeout(Duration::from_secs(2));
+}
+
 /// Menu "Kiểm tra cập nhật…": luôn báo kết quả.
 pub fn check_manual(app: &AppHandle) {
     let app = app.clone();
@@ -73,10 +157,16 @@ async fn check(app: &AppHandle, manual: bool) {
         return;
     }
     if selftest() { eprintln!("[selftest] UPDATE checking…"); }
+    if manual {
+        progress(app, t("update.checking"), None);
+    }
     let result = match app.updater() {
         Ok(u) => u.check().await,
         Err(e) => Err(e),
     };
+    if manual {
+        progress_close(app);
+    }
     match result {
         Ok(Some(update)) => {
             let declined = DECLINED.lock().ok().and_then(|d| d.clone());
@@ -236,9 +326,27 @@ fn ask(app: AppHandle, update: Update) {
 }
 
 async fn install(app: AppHandle, update: Update) {
-    crate::notify::show(&app, t("update.downloading.title"), &tf("update.downloading.body", &[&update.version]));
+    let downloading = tf("update.downloading.body", &[&update.version]);
+    progress(&app, &downloading, None);
+    let (mut got, mut shown) = (0u64, None::<u8>);
+    let (app_p, app_i) = (app.clone(), app.clone());
     // Tải + kiểm chữ ký (minisign, public key trong tauri.conf.json) + thay app.
-    match update.download_and_install(|_, _| {}, || {}).await {
+    let result = update
+        .download_and_install(
+            move |chunk, total| {
+                got += chunk as u64;
+                if let Some(total) = total.filter(|t| *t > 0) {
+                    let pct = (got.saturating_mul(100) / total).min(100) as u8;
+                    if shown != Some(pct) {
+                        shown = Some(pct);
+                        progress(&app_p, &format!("{downloading} {pct}%"), Some(pct));
+                    }
+                }
+            },
+            move || progress(&app_i, t("update.installing"), None),
+        )
+        .await;
+    match result {
         Ok(()) => {
             if selftest() { eprintln!("[selftest] UPDATE installed -> restart"); }
             let h = app.clone();
@@ -255,6 +363,7 @@ async fn install(app: AppHandle, update: Update) {
         }
         Err(e) => {
             eprintln!("messback: cài cập nhật lỗi: {e}");
+            progress_close(&app);
             if auto_accept() { eprintln!("[selftest] UPDATE install-failed: {e}"); BUSY.store(false, Ordering::SeqCst); return; }
             info(
                 &app,

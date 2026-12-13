@@ -27,6 +27,7 @@ waiting, one summary such as "You have 3 unread chats"); the page keeps running 
 - **Automatic updates**: checks GitHub Releases on launch and on a schedule, asks before installing,
   and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
   The update prompt lists a short summary of what's new, with a *Release Notes* button for the full details.
+  A small progress window shows *Checking for updates…*, the download percentage and *Installing…*.
 - **Settings window** (*Messback → Cài đặt…*, Cmd+,): turn automatic update checks on/off and pick the
   interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
   request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
@@ -41,6 +42,8 @@ waiting, one summary such as "You have 3 unread chats"); the page keeps running 
 ## Security
 - The web page can call only three app commands: `notify`, `set_unread`, `open_external`
   (see `src-tauri/capabilities/`). Updater, dialogs, settings, file system and shell are not exposed to it.
+- The update progress window is a local page with no capability at all (it can't call any command); the app
+  only pushes plain text into it.
 - The Settings window is a local page with its own capability (`settings-local`, no remote URLs); each of
   its commands also re-checks that the caller is the Settings window.
 - In-app navigation is limited to HTTPS Messenger/Meta pages; anything else opens in the browser or is blocked.

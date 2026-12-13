@@ -168,6 +168,7 @@ static STRINGS: &[(&str, &str, &str, &str)] = &[
     ("menu.close", "Đóng cửa sổ", "Close Window", "Fermer la fenêtre"),
     // --- Cửa sổ ---
     ("window.call", "Messback – Cuộc gọi", "Messback – Call", "Messback – Appel"),
+    ("window.update", "Cập nhật Messback", "Messback Update", "Mise à jour de Messback"),
     ("window.settings", "Cài đặt Messback", "Messback Settings", "Réglages de Messback"),
     // --- Tải file ---
     ("download.done.title", "Đã tải xong", "Download complete", "Téléchargement terminé"),
@@ -185,11 +186,12 @@ static STRINGS: &[(&str, &str, &str, &str)] = &[
     ("update.available.title", "Có bản Messback mới", "A new version of Messback is available", "Une nouvelle version de Messback est disponible"),
     ("update.available.body", "Bản {0} đã sẵn sàng (bạn đang dùng {1}).", "Version {0} is ready (you have {1}).", "La version {0} est prête (vous avez la {1})."),
     ("update.available.ask", "Cập nhật ngay? Messback sẽ tự mở lại sau khi cài.", "Update now? Messback will restart after installing.", "Mettre à jour maintenant ? Messback redémarrera après l’installation."),
+    ("update.checking", "Đang kiểm tra cập nhật…", "Checking for updates…", "Recherche de mises à jour…"),
+    ("update.installing", "Đang cài đặt…", "Installing…", "Installation…"),
     ("update.whats_new", "Có gì mới (tiếng Anh):", "What’s new:", "Nouveautés (en anglais) :"),
     ("update.button.notes", "Xem chi tiết", "Release Notes", "Notes de version"),
     ("update.button.install", "Cập nhật", "Update", "Mettre à jour"),
     ("update.button.later", "Để sau", "Later", "Plus tard"),
-    ("update.downloading.title", "Đang cập nhật Messback", "Updating Messback", "Mise à jour de Messback"),
     ("update.downloading.body", "Đang tải bản {0}…", "Downloading version {0}…", "Téléchargement de la version {0}…"),
     ("update.failed.title", "Cập nhật thất bại", "Update failed", "Échec de la mise à jour"),
     ("update.failed.body", "Không cài được bản {0}. Bạn vẫn có thể tải thủ công ở trang Releases.", "Couldn’t install version {0}. You can still download it from the Releases page.", "Impossible d’installer la version {0}. Vous pouvez toujours la télécharger depuis la page Releases."),
