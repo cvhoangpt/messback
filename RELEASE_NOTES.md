@@ -2,6 +2,10 @@
 
 A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri.
 
+### What's new in 0.2.6
+- **Mute notifications:** turn message notifications off for 1 hour, 8 hours or until you turn them back on, from *Messback → Mute Notifications* or in Settings. Messback remembers your choice after a restart, and the unread count on the Dock icon keeps updating while muted.
+- **Roomier Settings window:** a little taller, so every option fits without scrolling.
+
 ### What's new in 0.2.5
 - **See what's new before updating:** the update prompt now lists a short summary of the changes, with a *Release Notes* button for the full details.
 - **Update progress window:** *Check for Updates…* shows a small window with "Checking for updates…", the download percentage and "Installing…".
@@ -11,8 +15,6 @@ A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri
 - **New app icon** in the macOS Liquid Glass style.
 - **Open source license:** Messback is now available under MIT OR Apache-2.0; third-party licenses are included in the app.
 
-> **Apple silicon only:** 0.2.5 runs on Macs with Apple silicon (M1 or later). Intel Macs stay on 0.2.4.
-
 ### What's new in 0.2.4
 - **Dock badge clears when it should:** once you read a chat, the unread count on the Dock icon goes back to 0 (in 0.2.3 it could get stuck).
 - **A notification for every new message:** whenever a message arrives while you're not looking at Messback, you get a notification such as "Giang messaged you", including new messages in a chat that already had unread ones.
@@ -21,11 +23,6 @@ A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri
 
 > **Intel Macs:** 0.2.4 is the **last release that runs on Intel Macs**. Later versions are built for
 > **Apple silicon only** (M1 or later). Intel Macs keep working on 0.2.4; they just won't be offered newer versions.
-
-### What's new in 0.2.3
-- Message notifications when you're not looking at the app; the Dock badge no longer flickers.
-- Messenger keeps working in the background when the window is closed or Messback starts at login.
-- Call windows open centered on the Messback window and in front (they used to open far down the screen).
 
 Already on an older version? Messback asks you to update automatically (or use *Messback → Check for Updates…*).
 
