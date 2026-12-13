@@ -1,48 +1,73 @@
-# messback
+<p align="center">
+  <img src="src-tauri/icons/128x128@2x.png" width="128" height="128" alt="Messback icon">
+</p>
 
-A lightweight Messenger (messenger.com) desktop app for macOS, built with Rust + Tauri 2 (WKWebView).
+<h1 align="center">Messback</h1>
 
+<p align="center">
+  A lightweight Messenger (messenger.com) desktop app for macOS, built with Rust + Tauri 2.
+</p>
+
+<p align="center">
+  <a href="https://github.com/cvhoangpt/messback/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/cvhoangpt/messback?style=flat-square&label=release&color=4C6BFF"></a>
+  <a href="https://github.com/cvhoangpt/messback/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/cvhoangpt/messback/total?style=flat-square&color=9B5CFF"></a>
+  <img alt="macOS 11+ on Apple silicon" src="https://img.shields.io/badge/macOS%2011%2B-Apple%20silicon-555?style=flat-square&logo=apple&logoColor=white">
+  <a href="#-license"><img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-2ea44f?style=flat-square"></a>
+  <img alt="Built with Rust and Tauri 2" src="https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%202-CE422B?style=flat-square&logo=rust&logoColor=white">
+</p>
+
+<p align="center">
+  <a href="https://github.com/cvhoangpt/messback/releases/latest"><img alt="Download for Mac (Apple silicon)" src="https://img.shields.io/badge/Download-for%20Mac%20%C2%B7%20Apple%20silicon-4C6BFF?style=for-the-badge&logo=apple&logoColor=white"></a>
+</p>
+
+> [!NOTE]
 > Messback is an unofficial app. It is not affiliated with, endorsed by or sponsored by Meta.
 > Messenger and Facebook are trademarks of Meta Platforms, Inc.
 
-## Download
+## ⬇️ Download
 Get the latest `.dmg` for **Macs with Apple silicon** (M1 or later) from
-[Releases](https://github.com/cvhoangpt/messback/releases/latest).
+[Releases](https://github.com/cvhoangpt/messback/releases/latest), open it and drag **Messback** into **Applications**.
 
 Requires a Mac with Apple silicon and macOS 11 Big Sur or later. **Intel Macs:** 0.2.4 is the last version
 that runs on Intel ([download 0.2.4](https://github.com/cvhoangpt/messback/releases/tag/v0.2.4), universal build);
 later versions are Apple silicon only, and Intel installs simply stay on 0.2.4.
 
-The app is ad-hoc signed (no Apple Developer ID), so macOS blocks
-the first launch: open **System Settings → Privacy & Security** and click **Open Anyway**
-(on older macOS you can also right-click the app → **Open**).
+> [!IMPORTANT]
+> The app is ad-hoc signed (no Apple Developer ID), so macOS blocks the first launch: open
+> **System Settings → Privacy & Security** and click **Open Anyway**
+> (on older macOS you can also right-click the app → **Open**).
 
-## Features
-- Stays signed in across restarts, including Quit from the Dock, log out and shutdown.
-- Voice and video calls in-app; camera and microphone are granted **only** to `https://*.messenger.com`.
-- Native notifications and an unread badge on the Dock icon (no menu-bar icon). Messenger relies on Web Push,
+## ✨ Features
+- 🔐 **Stays signed in** across restarts, including Quit from the Dock, log out and shutdown.
+- 📞 **Voice and video calls** in-app; camera and microphone are granted **only** to `https://*.messenger.com`.
+- 🔔 **Notifications and a Dock badge** (no menu-bar icon). Messenger relies on Web Push,
   which an embedded WebView doesn't have, so Messback raises its own notification ("X messaged you") when the
   unread count goes up while you're not looking at the app (and, when the app opens with unread chats already
-waiting, one summary such as "You have 3 unread chats"); the page keeps running when the window is hidden.
-- Keeps running when the window is closed; click the Dock icon or press Cmd+0 to bring it back.
-  Optional launch at login.
-- External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
-- **Automatic updates**: checks GitHub Releases on launch and on a schedule, asks before installing,
-  and only installs packages signed with the project's update key (menu: *Messback → Kiểm tra cập nhật…*).
-  The update prompt lists a short summary of what's new, with a *Release Notes* button for the full details.
-  A small progress window shows *Checking for updates…*, the download percentage and *Installing…*.
-- **Settings window** (*Messback → Cài đặt…*, Cmd+,): turn automatic update checks on/off and pick the
+  waiting, one summary such as "You have 3 unread chats"); the page keeps running when the window is hidden.
+  Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
+  clicking one opens Messback).
+- 🪟 **Keeps running when the window is closed**; click the Dock icon or press Cmd+0 to bring it back.
+  Optional launch at login. Quit (Cmd+Q) exits completely.
+- 🔗 External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
+- 🔄 **Automatic updates**: checks GitHub Releases on launch and on a schedule, asks before installing,
+  and only installs packages signed with the project's update key (menu: *Messback → Check for Updates…*).
+  The update prompt lists a short summary of what's new, with a *Release Notes* button for the full details,
+  and a small window shows the progress.
+- ⚙️ **Settings window** (*Messback → Settings…*, Cmd+,): turn automatic update checks on/off and pick the
   interval (hourly, 6/12/24 hours, weekly); see whether macOS currently allows Messback's notifications,
   request permission or jump to *System Settings → Notifications → Messback*, send a test notification,
   and turn the notification sound and the unread badge on the Dock icon on/off.
   Settings are stored in `~/Library/Application Support/com.cvh.messback/settings.json`.
-- **Languages**: Vietnamese, English and French for the app's own menus, dialogs, notifications and
+- 🌐 **Languages**: Vietnamese, English and French for the app's own menus, dialogs, notifications and
   Settings window (Messenger's page follows your Facebook language). Defaults to the macOS language
   (English if unsupported); change it in Settings → Language.
-- Notifications use the modern `UNUserNotificationCenter` API (banners also show while the app is in front;
-  clicking one opens Messback).
 
-## Security
+<p align="center">
+  <img src="docs/images/update-prompt.png" width="440" alt="Update prompt with a summary of what's new">
+  <img src="docs/images/update-progress.png" width="340" alt="Update progress window">
+</p>
+
+## 🔒 Security
 - The web page can call only three app commands: `notify`, `set_unread`, `open_external`
   (see `src-tauri/capabilities/`). Updater, dialogs, settings, file system and shell are not exposed to it.
 - The update progress window is a local page with no capability at all (it can't call any command); the app
@@ -53,7 +78,7 @@ waiting, one summary such as "You have 3 unread chats"); the page keeps running 
 - Updates are verified with a minisign public key embedded in `src-tauri/tauri.conf.json`;
   a tampered or unsigned package is rejected.
 
-## Build
+## 🛠️ Build
 Requires Rust and `tauri-cli` (`cargo install tauri-cli`).
 
 ```sh
@@ -67,7 +92,7 @@ cargo tauri build --target aarch64-apple-darwin
 
 Output: `src-tauri/target.noindex/aarch64-apple-darwin/release/bundle/{macos,dmg}/` (the `.noindex` suffix keeps build copies out of Spotlight).
 
-## Releasing
+## 🚀 Releasing
 One-time setup: add two repository secrets (*Settings → Secrets and variables → Actions*):
 `TAURI_SIGNING_PRIVATE_KEY` (contents of `~/.tauri/messback.key`) and
 `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (contents of `~/.tauri/messback.key.password`).
@@ -86,7 +111,7 @@ current version's Release text automatically (`.github/workflows/release-notes.y
 GitHub Actions (`.github/workflows/release.yml`) builds the Apple silicon app and publishes a Release with the
 `.dmg`, `SHA256SUMS.txt`, the signed updater package and `latest.json`. Installed apps pick it up automatically.
 
-## Self-tests (debug builds only)
+## 🧪 Self-tests (debug builds only)
 Set `MESSBACK_SELFTEST` when running a debug build:
 - `1`: IPC permissions, navigation, downloads, notifications.
 - `call`: call windows and origin-checked camera/microphone access.
@@ -104,7 +129,7 @@ Messback: `cargo tauri build --debug --bundles app --config '{"identifier":"com.
 Self-test code is not compiled into release builds. The unread-count/notification logic of `src/inject.js`
 also has a Node test: `node src-tauri/tests-js/inject_test.js src-tauri/src/inject.js`.
 
-## License
+## 📄 License
 Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
 Contributions are accepted under the same terms.
 
