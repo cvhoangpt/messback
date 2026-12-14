@@ -3,28 +3,77 @@
 #   Messback_<ver>_aarch64.dmg, SHA256SUMS.txt,
 #   Messback.app.tar.gz + .sig and latest.json (consumed by the in-app updater).
 #
+# Also (job "update-notes"): when RELEASE_NOTES.md changes on main, the Release of the current version
+# (version from src-tauri/tauri.conf.json) gets the new text, without rebuilding.
+#
+# Manual run (Actions > Release > Run workflow): "build" rebuilds an existing tag,
+# "notes" only refreshes the Release text of that tag (or of the current version).
+#
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/messback.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  contents of ~/.tauri/messback.key.password
 name: Release
+run-name: >-
+  ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name)
+  || github.event_name == 'workflow_dispatch' && format('Release {0} · {1} (manual)', inputs.tag || 'current version', inputs.action)
+  || 'Release notes update' }}
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    paths: [RELEASE_NOTES.md]
   workflow_dispatch:
     inputs:
+      action:
+        description: "build = rebuild and publish the tag; notes = only update the Release text"
+        type: choice
+        options: [build, notes]
+        default: build
       tag:
-        description: "Existing tag to (re)build, e.g. v0.2.0"
-        required: true
+        description: "Tag, e.g. v0.2.0 (required for build; notes defaults to the current version)"
+        required: false
 
 permissions:
   contents: write
 
 jobs:
-  release:
+  # Release text only: RELEASE_NOTES.md changed on main, or manual "notes".
+  update-notes:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'notes')
+    runs-on: ubuntu-latest
+    steps:
+      # SHA-256 repository: plain git clone (actions/checkout does not support it yet)
+      - name: Checkout
+        run: |
+          git clone --depth 1 --branch main \
+            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" src
+
+      - name: Update release body
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('src-tauri/tauri.conf.json'))['version'])")
+          TAG="${INPUT_TAG:-v$VERSION}"
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release $TAG does not exist yet; nothing to update."
+            exit 0
+          fi
+          gh release edit "$TAG" --repo "${{ github.repository }}" --notes-file RELEASE_NOTES.md
+          echo "Updated notes of $TAG"
+
+  # Build + publish: tag push, or manual "build".
+  publish:
+    if: >-
+      github.ref_type == 'tag' ||
+      (github.event_name == 'workflow_dispatch' && inputs.action == 'build')
     runs-on: macos-latest
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       # The repository uses the SHA-256 object format, which actions/checkout does not
       # support yet; plain `git clone` detects it automatically.
@@ -79,7 +128,7 @@ jobs:
 
       # Build cache. GitHub only lets a run restore caches from its own ref or from the
       # default branch, so tag runs cannot reuse each other's caches: the cache is written
-      # by cache-warm.yml on main and only restored here (shared-key must match).
+      # by cache.yml on main and only restored here (shared-key must match).
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.3   # node24
         with:
