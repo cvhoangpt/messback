@@ -2,21 +2,15 @@
 
 A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri.
 
+### What's new in 0.2.8
+- **Reconnects right after sleep:** when your Mac wakes up, Messback reconnects to Messenger straight away, so new messages show up again without the long wait after the app has been sitting unused.
+
 ### What's new in 0.2.7
 - **Facebook stays out of Messback:** after you log out, Messback goes back to the Messenger sign-in page instead of leaving you on facebook.com. Links to Facebook pages open in your browser; Facebook's sign-in, two-factor and account-recovery pages still work inside the app.
 
 ### What's new in 0.2.6
 - **Mute notifications:** turn message notifications off for 1 hour, 8 hours or until you turn them back on, from *Messback → Mute Notifications* or in Settings. Messback remembers your choice after a restart, and the unread count on the Dock icon keeps updating while muted.
 - **Roomier Settings window:** a little taller, so every option fits without scrolling.
-
-### What's new in 0.2.5
-- **See what's new before updating:** the update prompt now lists a short summary of the changes, with a *Release Notes* button for the full details.
-- **Update progress window:** *Check for Updates…* shows a small window with "Checking for updates…", the download percentage and "Installing…".
-- **Lighter in the background:** Messback wakes up less often (no more 1.5-second polling, sign-in saved once a minute instead of every 15 seconds), so it uses less energy while it runs.
-- **No duplicate notification at launch:** the "You have 3 unread chats" summary is no longer followed by a second notification for the same messages.
-- **Quit really quits:** Cmd+Q or *Quit* from the Dock closes Messback and all its helper processes; closing the window still keeps it running in the background.
-- **New app icon** in the macOS Liquid Glass style.
-- **Open source license:** Messback is now available under MIT OR Apache-2.0; third-party licenses are included in the app.
 
 > **Intel Macs:** 0.2.4 is the **last release that runs on Intel Macs**. Later versions are built for
 > **Apple silicon only** (M1 or later). Intel Macs keep working on 0.2.4; they just won't be offered newer versions.
