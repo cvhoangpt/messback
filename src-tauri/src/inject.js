@@ -158,8 +158,66 @@
       if (Date.now() - lastCountAt >= ALT_WINDOW) setCount(0);
     }, ALT_WINDOW + 200);
   };
-  // Tiêu đề do MutationObserver theo dõi; chỉ giữ một lượt dự phòng thưa (trước: mỗi 1,5 s).
-  setInterval(updateBadge, 30000);
+  // --- Kết nối lại nhanh sau khi máy ngủ / để lâu không dùng ---
+  // Khi Mac ngủ, kết nối realtime (WebSocket) của Messenger chết nhưng trang không biết cho đến
+  // khi hết hạn keepalive, rồi Messenger thử lại thưa dần -> rất lâu mới nhận tin trở lại.
+  // Khi máy thức (app báo qua __messbackNudge, hoặc trang tự thấy nhịp 30 s bị hụt lâu):
+  //  - đóng các WebSocket messenger/facebook đang mở (đã chết sau giấc ngủ) để Messenger nối lại ngay;
+  //  - phát sự kiện "online" cho trang.
+  // KHÔNG phát "focus" giả: Messenger có thể tưởng người dùng đang xem và đánh dấu đã đọc.
+  const SLEEP_GAP = 75000;     // nhịp 30 s bị hụt quá mức này -> coi như vừa thức dậy
+  const NUDGE_MIN = 5000;      // không đánh thức dồn dập
+  const sockets = new Set();
+  const connLog = (msg) => {
+    if (window.__MESSBACK_CONNLOG__) invoke("notify", { title: "CONN", body: msg });
+  };
+  try {
+    const NativeWS = window.WebSocket;
+    const RT = /(^|\.)(messenger\.com|facebook\.com)$/i;
+    class MessbackWebSocket extends NativeWS {
+      constructor(url, protocols) {
+        super(url, protocols);
+        let host = "";
+        try { host = new URL(String(url)).hostname; } catch (_) {}
+        if (RT.test(host)) {
+          const t0 = Date.now();
+          sockets.add(this);
+          this.addEventListener("open", () => connLog("ws-open " + host + " +" + (Date.now() - t0) + "ms"));
+          this.addEventListener("close", (e) => { sockets.delete(this); connLog("ws-close " + host + " code=" + e.code); });
+        }
+      }
+    }
+    window.WebSocket = MessbackWebSocket;
+  } catch (_) {}
+  let lastNudge = 0;
+  const nudge = (reason) => {
+    const now = Date.now();
+    if (now - lastNudge < NUDGE_MIN) return false;
+    lastNudge = now;
+    let closed = 0;
+    if (!window.__MESSBACK_NO_NUDGE__) {
+      if (reason !== "focus") {
+        for (const ws of sockets) {
+          if (ws.readyState === 1 || ws.readyState === 0) {
+            try { ws.close(4000, "messback: reconnect after sleep"); closed++; } catch (_) {}
+          }
+        }
+      }
+      try { window.dispatchEvent(new Event("online")); } catch (_) {}
+    }
+    connLog("nudge " + reason + " closed=" + closed + (window.__MESSBACK_NO_NUDGE__ ? " (disabled)" : ""));
+    return true;
+  };
+  window.__messbackNudge = nudge;
+
+  // Nhịp 30 s: tiêu đề dự phòng (MutationObserver lo phần chính; trước: mỗi 1,5 s) + phát hiện ngủ.
+  let lastBeat = Date.now();
+  setInterval(() => {
+    const now = Date.now();
+    if (now - lastBeat > SLEEP_GAP) nudge("gap");
+    lastBeat = now;
+    updateBadge();
+  }, 30000);
   document.addEventListener("DOMContentLoaded", () => {
     updateBadge();
     const t = document.querySelector("head");

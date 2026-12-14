@@ -18,7 +18,15 @@ class FakeDate extends Date {
   constructor(...a) { super(...(a.length ? a : [now])); }
   static now() { return now; }
 }
-const ctx = { document, EventTarget: ET, Event: class {}, Date: FakeDate, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, setInterval: (f) => { tick = f; return 0; },
+// WebSocket giả: ghi lại các kết nối và lần đóng.
+class FakeWS {
+  constructor(url) { this.url = url; this.readyState = 1; this.l = {}; this.closedWith = null; }
+  addEventListener(t, f) { (this.l[t] = this.l[t] || []).push(f); }
+  close(code) { this.closedWith = code; this.readyState = 3; (this.l.close || []).forEach((f) => f({ code })); }
+}
+const events = [];
+const ctx = { document, EventTarget: ET, Event: class { constructor(t) { this.type = t; } }, Date: FakeDate,
+  WebSocket: FakeWS, dispatchEvent: (e) => { events.push(e.type); return true; }, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, setInterval: (f) => { tick = f; return 0; },
   navigator: {}, location: { href: "https://www.messenger.com/" }, URL, MutationObserver: class { observe() {} } };
 ctx.window = ctx;
 ctx.window.__TAURI_INTERNALS__ = { invoke: (c, a) => { calls.push([c, a]); return Promise.resolve(); } };
@@ -113,6 +121,27 @@ const reset = async () => { back(); await step("Messenger"); await sleep(9000); 
   await step("(1) Messenger", 100); await alternate("Linh đã nhắn tin cho bạn", "(1) Messenger", 2); await sleep(300);
   check("8 native away flag overrides WebKit focus", notifs().length === 1 && notifs()[0].title === "Linh đã nhắn tin cho bạn", JSON.stringify(notifs()));
   ctx.window.__messbackAway = false;
+
+  // 9) máy thức dậy (app gọi __messbackNudge): đóng WebSocket realtime đang mở, phát "online";
+  //    không đụng kết nối của host khác; không phát "focus"; không nudge dồn dập
+  const rt = new ctx.window.WebSocket("wss://edge-chat.messenger.com/chat?x=1");
+  const other = new ctx.window.WebSocket("wss://example.com/socket");
+  events.length = 0;
+  const first = ctx.window.__messbackNudge("wake");
+  const again = ctx.window.__messbackNudge("wake");
+  check("9 wake closes stale realtime socket and fires online",
+    first === true && again === false && rt.closedWith === 4000 && other.closedWith === null
+      && events.includes("online") && !events.includes("focus"),
+    JSON.stringify({ first, again, rt: rt.closedWith, other: other.closedWith, events }));
+
+  // 10) không có lời gọi từ app nhưng nhịp 30 s bị hụt lâu (máy vừa ngủ) -> trang tự nudge
+  const rt2 = new ctx.window.WebSocket("wss://edge-chat.facebook.com/chat");
+  events.length = 0;
+  tick(); await sleep(30000); tick();          // nhịp bình thường: không nudge
+  const quiet = rt2.closedWith === null && events.length === 0;
+  await sleep(5 * 60 * 1000); tick();          // hụt 5 phút
+  check("10 missed heartbeat after sleep triggers a nudge", quiet && rt2.closedWith === 4000 && events.includes("online"),
+    JSON.stringify({ quiet, rt2: rt2.closedWith, events }));
 
   process.exit(ok ? 0 : 1);
 })();

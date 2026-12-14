@@ -461,6 +461,58 @@ fn prefer_overlay_scrollbars() {
 /// đó, vẫn giữ mức hạn chế hẹn giờ cơ bản (~1 giây) khi ẩn để tiết kiệm pin. Dùng SPI của
 /// WKPreferences nếu có (respondsToSelector), không có thì bỏ qua.
 #[cfg(target_os = "macos")]
+/// Gọi `__messbackNudge` của trang (inject.js): đóng kết nối realtime đã chết, phát "online".
+fn nudge_page(app: &AppHandle, reason: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.eval(format!("window.__messbackNudge && window.__messbackNudge({reason:?})"));
+    }
+}
+
+/// Mac thức dậy / người dùng quay lại phiên: kết nối realtime của Messenger đã chết trong lúc
+/// ngủ -> nhắc trang nối lại ngay (sau 2 s, và lần nữa sau 10 s vì Wi-Fi có thể chưa kịp lên).
+#[cfg(target_os = "macos")]
+fn observe_wake(app: &AppHandle) {
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSString;
+    unsafe {
+        let Some(ws_cls) = AnyClass::get(c"NSWorkspace") else { return };
+        let ws: *mut AnyObject = objc2::msg_send![ws_cls, sharedWorkspace];
+        let nc: *mut AnyObject = objc2::msg_send![ws, notificationCenter];
+        if nc.is_null() {
+            return;
+        }
+        for name in ["NSWorkspaceDidWakeNotification", "NSWorkspaceSessionDidBecomeActiveNotification"] {
+            let app = app.clone();
+            let block = block2::RcBlock::new(move |_note: *mut AnyObject| {
+                if selftest() { eprintln!("[selftest] WAKE {name}"); }
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    for delay in [2u64, 8] {
+                        std::thread::sleep(Duration::from_secs(delay));
+                        if QUITTING.load(Ordering::SeqCst) {
+                            return;
+                        }
+                        nudge_page(&app, "wake");
+                    }
+                });
+            });
+            let ns_name = NSString::from_str(name);
+            let observer: *mut AnyObject = objc2::msg_send![
+                nc,
+                addObserverForName: &*ns_name,
+                object: std::ptr::null::<AnyObject>(),
+                queue: std::ptr::null::<AnyObject>(),
+                usingBlock: &*block
+            ];
+            // Giữ đăng ký suốt đời app.
+            if !observer.is_null() {
+                let _: *mut AnyObject = objc2::msg_send![observer, retain];
+            }
+            std::mem::forget(block);
+        }
+    }
+}
+
 fn keep_running_when_hidden(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(|pv| unsafe {
         use objc2::runtime::{AnyObject, Bool, Sel};
@@ -874,6 +926,13 @@ fn main() {
                 if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("call") {
                     init.push_str("\nwindow.__MESSBACK_CALL__ = true;\n");
                 }
+                if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("conn") {
+                    // Chỉ ghi nhật ký kết nối (không chạy các bài thử khác); MESSBACK_NO_NUDGE=1 để đo "trước khi sửa".
+                    init.push_str("\nwindow.__MESSBACK_CONNLOG__ = true; window.__MESSBACK_LOGIN_ONLY__ = true;\n");
+                    if std::env::var_os("MESSBACK_NO_NUDGE").is_some() {
+                        init.push_str("window.__MESSBACK_NO_NUDGE__ = true;\n");
+                    }
+                }
                 if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("login") {
                     init.push_str("\nwindow.__MESSBACK_LOGIN_ONLY__ = true;\n");
                 }
@@ -983,6 +1042,25 @@ fn main() {
             #[cfg(target_os = "macos")]
             keep_running_when_hidden(&main_window);
             #[cfg(target_os = "macos")]
+            observe_wake(&handle);
+            // Debug: MESSBACK_FAKE_WAKE_AFTER=<giây> gửi thông báo "máy vừa thức" giả để thử đường đi native.
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            if let Some(secs) = std::env::var("MESSBACK_FAKE_WAKE_AFTER").ok().filter(|_| selftest()).and_then(|v| v.parse::<u64>().ok()) {
+                let h = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(secs));
+                    let _ = h.run_on_main_thread(|| unsafe {
+                        use objc2::runtime::{AnyClass, AnyObject};
+                        let Some(c) = AnyClass::get(c"NSWorkspace") else { return };
+                        let ws: *mut AnyObject = objc2::msg_send![c, sharedWorkspace];
+                        let nc: *mut AnyObject = objc2::msg_send![ws, notificationCenter];
+                        let n = objc2_foundation::NSString::from_str("NSWorkspaceDidWakeNotification");
+                        let _: () = objc2::msg_send![nc, postNotificationName: &*n, object: ws];
+                        eprintln!("[selftest] FAKE-WAKE posted");
+                    });
+                });
+            }
+            #[cfg(target_os = "macos")]
             // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
             update::start_background(&handle);
             #[cfg(debug_assertions)]
@@ -1049,6 +1127,10 @@ fn main() {
             if window.label() == "main" {
                 if let WindowEvent::Focused(focused) = event {
                     set_away(window.app_handle(), !*focused);
+                    if *focused {
+                        // Quay lại app: chỉ phát "online" (không đóng kết nối), trang tự giới hạn tần suất.
+                        nudge_page(window.app_handle(), "focus");
+                    }
                 }
             }
             if let WindowEvent::CloseRequested { api, .. } = event {
