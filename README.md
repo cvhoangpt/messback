@@ -102,7 +102,7 @@ One-time setup: add two repository secrets (*Settings → Secrets and variables 
 Never commit these files.
 
 Day-to-day: work happens on `feat/…` / `fix/…` branches. Every branch push runs
-the **CI** workflow (`.github/workflows/ci.yml`: jobs `lint`, `test`, `build`); changes reach
+the **CI** workflow (`.github/workflows/ci.yml`: one job running lint, tests and a debug build); changes reach
 `main` through a pull request once CI passes, so `main` is always releasable.
 
 For each release (from `main`):
