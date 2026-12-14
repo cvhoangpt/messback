@@ -2,6 +2,9 @@
 
 A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri.
 
+### What's new in 0.2.7
+- **Facebook stays out of Messback:** after you log out, Messback goes back to the Messenger sign-in page instead of leaving you on facebook.com. Links to Facebook pages open in your browser; Facebook's sign-in, two-factor and account-recovery pages still work inside the app.
+
 ### What's new in 0.2.6
 - **Mute notifications:** turn message notifications off for 1 hour, 8 hours or until you turn them back on, from *Messback → Mute Notifications* or in Settings. Messback remembers your choice after a restart, and the unread count on the Dock icon keeps updating while muted.
 - **Roomier Settings window:** a little taller, so every option fits without scrolling.
@@ -14,12 +17,6 @@ A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri
 - **Quit really quits:** Cmd+Q or *Quit* from the Dock closes Messback and all its helper processes; closing the window still keeps it running in the background.
 - **New app icon** in the macOS Liquid Glass style.
 - **Open source license:** Messback is now available under MIT OR Apache-2.0; third-party licenses are included in the app.
-
-### What's new in 0.2.4
-- **Dock badge clears when it should:** once you read a chat, the unread count on the Dock icon goes back to 0 (in 0.2.3 it could get stuck).
-- **A notification for every new message:** whenever a message arrives while you're not looking at Messback, you get a notification such as "Giang messaged you", including new messages in a chat that already had unread ones.
-- **Unread chats on launch:** if chats are already unread when Messback opens (or starts at login), you get one notification ("You have 3 unread chats") and the Dock badge shows right away.
-- Messback is more accurate about when you're not looking at it (window closed/hidden, or another app in front).
 
 > **Intel Macs:** 0.2.4 is the **last release that runs on Intel Macs**. Later versions are built for
 > **Apple silicon only** (M1 or later). Intel Macs keep working on 0.2.4; they just won't be offered newer versions.

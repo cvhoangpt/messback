@@ -1,6 +1,6 @@
 [package]
 name = "messback"
-version = "0.2.6"
+version = "0.2.7"
 description = "Messenger desktop wrapper for macOS"
 edition = "2021"
 license = "MIT OR Apache-2.0"
