@@ -9,13 +9,34 @@ const document = {
   get title() { return state.title }, get hidden() { return state.hidden }, hasFocus: () => state.focus,
   addEventListener: () => {}, querySelector: () => null,
 };
-const ctx = { document, EventTarget: ET, Event: class {}, setTimeout, clearTimeout, setInterval: (f) => { tick = f; return 0; },
+// Đồng hồ giả lập: inject.js và bài test dùng chung Date/setTimeout ảo, nên các khoảng chờ
+// (ALT_WINDOW, EPISODE_END, SETTLE…) chạy tức thì nhưng vẫn đúng thứ tự và đúng mốc thời gian.
+let now = 1_700_000_000_000, seq = 0, timers = [];
+const fakeSetTimeout = (fn, ms = 0) => { const id = ++seq; timers.push({ id, at: now + Math.max(0, Number(ms) || 0), fn }); return id; };
+const fakeClearTimeout = (id) => { timers = timers.filter((t) => t.id !== id); };
+class FakeDate extends Date {
+  constructor(...a) { super(...(a.length ? a : [now])); }
+  static now() { return now; }
+}
+const ctx = { document, EventTarget: ET, Event: class {}, Date: FakeDate, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, setInterval: (f) => { tick = f; return 0; },
   navigator: {}, location: { href: "https://www.messenger.com/" }, URL, MutationObserver: class { observe() {} } };
 ctx.window = ctx;
 ctx.window.__TAURI_INTERNALS__ = { invoke: (c, a) => { calls.push([c, a]); return Promise.resolve(); } };
 vm.createContext(ctx); vm.runInContext(src, ctx);
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+// Tiến đồng hồ ảo ms mili giây, chạy lần lượt các hẹn giờ đến hạn (kèm promise sau mỗi cái).
+const sleep = async (ms) => {
+  const end = now + ms;
+  for (;;) {
+    await flush();
+    timers.sort((a, b) => a.at - b.at || a.id - b.id);
+    const t = timers[0];
+    if (!t || t.at > end) break;
+    timers.shift(); now = t.at; t.fn();
+  }
+  now = end; await flush();
+};
 const step = async (title, ms = 50) => { state.title = title; tick(); await sleep(ms); };
 const alternate = async (alt, count, times = 3) => { for (let i = 0; i < times; i++) { await step(alt, 700); await step(count, 700); } };
 const notifs = () => calls.filter((c) => c[0] === "notify").map((c) => c[1]);
