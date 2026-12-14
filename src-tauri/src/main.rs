@@ -48,9 +48,109 @@ fn host_allowed(url: &Url) -> bool {
         .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum FbNav {
+    /// Không phải facebook.com: theo luật chung.
+    NotFacebook,
+    /// Trang đăng nhập / xác minh / khôi phục / đồng ý cookie / đăng xuất: cho chạy trong app.
+    Allow,
+    /// Người dùng bấm link tới trang Facebook khác: mở trình duyệt.
+    Browser,
+    /// Trang hay server tự chuyển sang Facebook (ví dụ sau khi đăng xuất): quay về messenger.com.
+    BackToMessenger,
+}
+
+/// Đường dẫn facebook.com thuộc luồng đăng nhập/đăng xuất của Messenger.
+fn fb_auth_path(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    let segs: Vec<&str> = p.trim_start_matches('/').split('/').collect();
+    let first = segs.first().copied().unwrap_or("");
+    let second = segs.get(1).copied().unwrap_or("");
+    let is_version = |s: &str| {
+        s.strip_prefix('v').is_some_and(|v| {
+            let mut it = v.split('.');
+            matches!((it.next(), it.next(), it.next()), (Some(a), Some(b), None)
+                if !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit()))
+        })
+    };
+    matches!(
+        first,
+        "login" | "login.php" | "checkpoint" | "two_step_verification" | "two_factor" | "auth_platform"
+            | "recover" | "confirmemail.php" | "confirm_code" | "captcha" | "logout" | "logout.php" | "consent"
+    ) || (first == "x" && second == "checkpoint")
+        || (first == "privacy" && second == "consent")
+        || (first == "cookie" && second == "consent")
+        || (first == "dialog" && second == "oauth")
+        || (is_version(first) && second == "dialog" && segs.get(2).copied() == Some("oauth"))
+}
+
+/// Luật cho điều hướng MAIN FRAME tới facebook.com (iframe/tài nguyên không qua đây: giữ nguyên
+/// để cuộc gọi, ảnh, video không hỏng). Messenger cần facebook.com cho đăng nhập, nhưng không
+/// được để người dùng ở lại trên Facebook đầy đủ (ví dụ trang chủ facebook.com sau khi đăng xuất).
+fn facebook_main_frame(url: &Url, user_link: bool) -> FbNav {
+    let is_fb = url.host_str().is_some_and(|h| {
+        let h = h.to_ascii_lowercase();
+        h == "facebook.com" || h.ends_with(".facebook.com")
+    });
+    if !is_fb || url.scheme() != "https" {
+        return FbNav::NotFacebook;
+    }
+    if fb_auth_path(url.path()) {
+        FbNav::Allow
+    } else if user_link {
+        FbNav::Browser
+    } else {
+        FbNav::BackToMessenger
+    }
+}
+
+/// Đưa cửa sổ chính về messenger.com (chạy sau, ngoài lúc WebKit đang quyết định điều hướng).
+/// Chống vòng lặp: tối đa 3 lần trong 20 giây.
+fn back_to_messenger(app: &AppHandle) {
+    use std::sync::Mutex;
+    static RECENT: Mutex<Vec<std::time::Instant>> = Mutex::new(Vec::new());
+    if let Ok(mut r) = RECENT.lock() {
+        r.retain(|t| t.elapsed() < Duration::from_secs(20));
+        if r.len() >= 3 {
+            eprintln!("messback: bỏ qua chuyển về messenger.com (lặp quá nhiều lần)");
+            return;
+        }
+        r.push(std::time::Instant::now());
+    }
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(w) = h.get_webview_window("main") {
+            let _ = w.navigate(HOME.parse().unwrap());
+        }
+    });
+}
+
 /// Chính sách điều hướng chung cho cửa sổ chính và cửa sổ cuộc gọi.
 /// Lưu ý: WKWebView gọi hàm này cho cả main frame lẫn iframe.
 fn nav_allowed(app: &AppHandle, url: &Url) -> bool {
+    #[cfg(target_os = "macos")]
+    let ctx = navctx::current();
+    #[cfg(not(target_os = "macos"))]
+    let ctx: Option<()> = None;
+    #[cfg(target_os = "macos")]
+    if let Some(c) = ctx.filter(|c| c.main_frame) {
+        match facebook_main_frame(url, c.user_link) {
+            FbNav::NotFacebook | FbNav::Allow => {}
+            FbNav::Browser => {
+                if selftest() { eprintln!("[selftest] NAV FB-BROWSER {url}"); }
+                open_in_browser(app, url);
+                return false;
+            }
+            FbNav::BackToMessenger => {
+                if selftest() { eprintln!("[selftest] NAV FB-BACK {url}"); }
+                if navctx::is_main_webview(&c) {
+                    back_to_messenger(app);
+                }
+                return false;
+            }
+        }
+    }
+    let _ = ctx;
     let ok = match url.scheme() {
         _ if host_allowed(url) => true,
         // about:blank / blob: / data: dùng cho iframe nội bộ và tải file
@@ -222,6 +322,8 @@ fn open_in_browser(app: &AppHandle, url: &Url) {
 mod cookies;
 #[cfg(target_os = "macos")]
 mod media;
+#[cfg(target_os = "macos")]
+mod navctx;
 mod update;
 mod i18n;
 mod settings;
@@ -877,6 +979,8 @@ fn main() {
             #[cfg(target_os = "macos")]
             media::install(&main_window);
             #[cfg(target_os = "macos")]
+            navctx::install(&main_window);
+            #[cfg(target_os = "macos")]
             keep_running_when_hidden(&main_window);
             #[cfg(target_os = "macos")]
             // Tự kiểm tra bản mới (GitHub Releases), luôn hỏi trước khi cài
@@ -970,4 +1074,70 @@ fn main() {
             }
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::{facebook_main_frame as fb, FbNav};
+    use tauri::Url;
+
+    fn u(s: &str) -> Url {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn facebook_auth_pages_stay_in_app() {
+        for s in [
+            "https://www.facebook.com/login.php?next=https%3A%2F%2Fwww.messenger.com%2F",
+            "https://www.facebook.com/login/device-based/regular/login/",
+            "https://m.facebook.com/login/",
+            "https://www.facebook.com/checkpoint/?next",
+            "https://www.facebook.com/x/checkpoint/123/",
+            "https://www.facebook.com/two_step_verification/two_factor/",
+            "https://www.facebook.com/auth_platform/afad/",
+            "https://www.facebook.com/recover/initiate/",
+            "https://www.facebook.com/privacy/consent/user_cookie_choice/",
+            "https://www.facebook.com/dialog/oauth?client_id=1",
+            "https://www.facebook.com/v19.0/dialog/oauth",
+            "https://www.facebook.com/logout.php",
+            "https://web.facebook.com/LOGIN.PHP",
+        ] {
+            assert_eq!(fb(&u(s), false), FbNav::Allow, "{s}");
+            assert_eq!(fb(&u(s), true), FbNav::Allow, "{s}");
+        }
+    }
+
+    #[test]
+    fn other_facebook_pages_leave_the_app() {
+        for s in [
+            "https://www.facebook.com/",
+            "https://www.facebook.com/home.php",
+            "https://www.facebook.com/marketplace/",
+            "https://www.facebook.com/policies/",
+            "https://www.facebook.com/privacy/policy",
+            "https://www.facebook.com/someone.profile",
+            "https://facebook.com/groups/1",
+            "https://developers.facebook.com/products/messenger/",
+            "https://www.facebook.com/loginx",
+            "https://www.facebook.com/v1/dialog/oauth",
+            "https://www.facebook.com/dialog/feed",
+        ] {
+            assert_eq!(fb(&u(s), false), FbNav::BackToMessenger, "{s}");
+            assert_eq!(fb(&u(s), true), FbNav::Browser, "{s}");
+        }
+    }
+
+    #[test]
+    fn non_facebook_untouched() {
+        for s in [
+            "https://www.messenger.com/",
+            "https://www.messenger.com/login/password/",
+            "https://static.xx.fbcdn.net/x.js",
+            "https://facebook.com.evil.com/",
+            "https://notfacebook.com/",
+            "http://www.facebook.com/",
+        ] {
+            assert_eq!(fb(&u(s), false), FbNav::NotFacebook, "{s}");
+        }
+    }
 }
