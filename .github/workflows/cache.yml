@@ -1,7 +1,11 @@
 # Keeps a Rust build cache on the default branch so release builds (which run on tags and can
 # only restore caches from their own tag or from main) start warm. Builds the dependencies for
 # Apple silicon (the only release target) and installs tauri-cli; nothing is published.
-name: Warm build cache
+name: Cache
+run-name: >-
+  ${{ github.event_name == 'schedule' && 'Cache · weekly refresh'
+  || github.event_name == 'workflow_dispatch' && 'Cache · manual'
+  || 'Cache · dependencies changed' }}
 
 on:
   push:
@@ -9,8 +13,7 @@ on:
     paths:
       - src-tauri/Cargo.lock
       - src-tauri/Cargo.toml
-      - .github/workflows/release.yml
-      - .github/workflows/cache-warm.yml
+      - .github/workflows/cache.yml
   schedule:
     - cron: "17 3 * * 1"   # weekly (caches unused for 7 days are evicted)
   workflow_dispatch:
@@ -19,7 +22,7 @@ permissions:
   contents: read
 
 jobs:
-  warm:
+  warm-cache:
     runs-on: macos-latest
     steps:
       - name: Checkout

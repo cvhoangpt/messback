@@ -102,7 +102,7 @@ One-time setup: add two repository secrets (*Settings → Secrets and variables 
 Never commit these files.
 
 Day-to-day: work happens on `feat/…` / `fix/…` branches. Every branch push runs
-`.github/workflows/ci.yml` (clippy, unit tests, the inject.js test and a debug app build); changes reach
+the **CI** workflow (`.github/workflows/ci.yml`: one job running lint, tests and a debug build); changes reach
 `main` through a pull request once CI passes, so `main` is always releasable.
 
 For each release (from `main`):
@@ -113,9 +113,9 @@ Release notes are written in English in `RELEASE_NOTES.md`. Keep a `### What's n
 one bullet per change, starting with a short bold lead-in (`- **Faster in the background:** …`): the release
 workflow turns those lead-ins into the summary shown in the in-app update prompt
 (`.github/scripts/update_notes.py`; test it with `python3 .github/scripts/update_notes.py RELEASE_NOTES.md <version> <url>`). Editing that file on `main` later updates the
-current version's Release text automatically (`.github/workflows/release-notes.yml`), without rebuilding.
+current version's Release text automatically (the `update-notes` job of the **Release** workflow), without rebuilding.
 
-GitHub Actions (`.github/workflows/release.yml`) builds the Apple silicon app and publishes a Release with the
+The **Release** workflow (`.github/workflows/release.yml`) builds the Apple silicon app and publishes a Release with the
 `.dmg`, `SHA256SUMS.txt`, the signed updater package and `latest.json`. Installed apps pick it up automatically.
 
 ## 🧪 Self-tests (debug builds only)
