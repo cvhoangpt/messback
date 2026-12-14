@@ -119,6 +119,15 @@
     d.download = "../../messback-selftest.txt"; document.body.appendChild(d); d.click(); d.remove();
     await sleep(3000);
     try { log("history-len=" + history.length + " href=" + location.href); } catch (_) {}
+    // facebook.com: iframe vẫn được; link người dùng bấm -> trình duyệt; tự chuyển -> về messenger.com
+    const ff = document.createElement("iframe");
+    ff.src = "https://www.facebook.com/plugins/selftest-iframe"; document.body.appendChild(ff);
+    await sleep(2000);
+    const fl = document.createElement("a");
+    fl.href = "https://www.facebook.com/policies/"; fl.textContent = "x";
+    document.body.appendChild(fl); fl.click(); fl.remove();
+    await sleep(1500);
+    log("AFTER-FB-LINK " + location.href);
     log("BEFORE-TOPNAV");
     await sleep(1200);
     location.href = "https://example.com/top-level";
@@ -127,5 +136,11 @@
     location.href = "javascript:void(0)";
     await sleep(500);
     log("DONE");
+    // Cuối cùng: trang tự chuyển sang facebook.com (như sau khi đăng xuất) -> app đưa về messenger.com.
+    // Trang messenger.com tải lại sẽ chạy lại script này; sessionStorage đánh dấu để không lặp.
+    if (!sessionStorage.getItem("mbFbBack")) {
+      sessionStorage.setItem("mbFbBack", "1");
+      location.href = "https://www.facebook.com/";
+    }
   });
 })();
