@@ -210,6 +210,36 @@
   };
   window.__messbackNudge = nudge;
 
+  // --- Tự tải lại khi trang chiếm quá nhiều bộ nhớ (app quyết định khi nào, xem memwatch.rs) ---
+  // Trang Messenger phình dần khi chạy nhiều giờ liền -> khựng. App chỉ gọi hàm này khi bộ nhớ
+  // cao, người dùng không dùng app một lúc và không có cuộc gọi; trang kiểm tra thêm ô soạn tin.
+  // Trước khi tải lại lưu số chưa đọc; sau khi tải lại, hết khoảng SETTLE mà số tăng -> báo.
+  window.__messbackMaybeReload = () => {
+    if (location.hostname !== "www.messenger.com") { connLog("reload skip host"); return "skip-host"; }
+    for (const b of document.querySelectorAll('[contenteditable="true"], textarea')) {
+      const t = String(b.value ?? b.textContent ?? "").replace(/[\u200b\u00a0]/g, "").trim();
+      if (t) { connLog("reload skip composer"); return "skip-composer"; }
+    }
+    if (!away()) { connLog("reload skip active"); return "skip-active"; }
+    try { sessionStorage.setItem("mbAutoReload", JSON.stringify({ at: Date.now(), count: Math.max(last, 0) })); } catch (_) {}
+    connLog("reload now (unread " + Math.max(last, 0) + ")");
+    location.reload();
+    return "reload";
+  };
+  try {
+    const r = JSON.parse(sessionStorage.getItem("mbAutoReload") || "null");
+    sessionStorage.removeItem("mbAutoReload");
+    if (r && typeof r.count === "number" && Date.now() - r.at < 120000) {
+      const before = r.count;
+      connLog("after auto-reload, unread before " + before);
+      setTimeout(() => {
+        // Tin đến quanh lúc tải lại: trong SETTLE trang im lặng, nên báo gộp một lần ở đây.
+        if (last > before && away()) { lastNotify = 0; lastPageNotification = 0; notifyOnce("Messenger", `(${last})`); }
+        connLog("after auto-reload check: before " + before + " now " + last);
+      }, SETTLE + 500);
+    }
+  } catch (_) {}
+
   // Nhịp 30 s: tiêu đề dự phòng (MutationObserver lo phần chính; trước: mỗi 1,5 s) + phát hiện ngủ.
   let lastBeat = Date.now();
   setInterval(() => {

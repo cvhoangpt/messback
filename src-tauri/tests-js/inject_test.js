@@ -8,7 +8,10 @@ let tick;
 const document = {
   get title() { return state.title }, get hidden() { return state.hidden }, hasFocus: () => state.focus,
   addEventListener: () => {}, querySelector: () => null,
+  querySelectorAll: () => state.boxes || [],
 };
+const storage = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+let reloads = 0;
 // Đồng hồ giả lập: inject.js và bài test dùng chung Date/setTimeout ảo, nên các khoảng chờ
 // (ALT_WINDOW, EPISODE_END, SETTLE…) chạy tức thì nhưng vẫn đúng thứ tự và đúng mốc thời gian.
 let now = 1_700_000_000_000, seq = 0, timers = [];
@@ -25,12 +28,18 @@ class FakeWS {
   close(code) { this.closedWith = code; this.readyState = 3; (this.l.close || []).forEach((f) => f({ code })); }
 }
 const events = [];
+const makeCtx = (sessionStorage) => {
 const ctx = { document, EventTarget: ET, Event: class { constructor(t) { this.type = t; } }, Date: FakeDate,
   WebSocket: FakeWS, dispatchEvent: (e) => { events.push(e.type); return true; }, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, setInterval: (f) => { tick = f; return 0; },
-  navigator: {}, location: { href: "https://www.messenger.com/" }, URL, MutationObserver: class { observe() {} } };
+  navigator: {}, location: { href: "https://www.messenger.com/", hostname: "www.messenger.com", reload: () => { reloads++; } },
+  URL, MutationObserver: class { observe() {} }, sessionStorage };
 ctx.window = ctx;
 ctx.window.__TAURI_INTERNALS__ = { invoke: (c, a) => { calls.push([c, a]); return Promise.resolve(); } };
 vm.createContext(ctx); vm.runInContext(src, ctx);
+return ctx;
+};
+const ss1 = storage();
+const ctx = makeCtx(ss1);
 
 const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 // Tiến đồng hồ ảo ms mili giây, chạy lần lượt các hẹn giờ đến hạn (kèm promise sau mỗi cái).
@@ -142,6 +151,36 @@ const reset = async () => { back(); await step("Messenger"); await sleep(9000); 
   await sleep(5 * 60 * 1000); tick();          // hụt 5 phút
   check("10 missed heartbeat after sleep triggers a nudge", quiet && rt2.closedWith === 4000 && events.includes("online"),
     JSON.stringify({ quiet, rt2: rt2.closedWith, events }));
+
+  // 11) tự tải lại khi bộ nhớ cao: không tải khi ô soạn tin có chữ hoặc người dùng đang xem;
+  //     khi tải thì lưu số chưa đọc vào sessionStorage
+  await reset(); away();
+  await step("(2) Messenger", 4500);
+  state.boxes = [{ textContent: "đang gõ dở" }];
+  const r1 = ctx.window.__messbackMaybeReload();
+  state.boxes = [{ textContent: "\u200b " }];
+  back();
+  const r2 = ctx.window.__messbackMaybeReload();
+  away();
+  const r3 = ctx.window.__messbackMaybeReload();
+  const saved = JSON.parse(ss1.getItem("mbAutoReload") || "null");
+  check("11 reload only with empty composer while away, unread saved",
+    r1 === "skip-composer" && r2 === "skip-active" && r3 === "reload" && reloads === 1 && saved && saved.count === 2,
+    JSON.stringify({ r1, r2, r3, reloads, saved }));
+
+  // 12) sau khi tải lại: trang mới thấy số tăng (tin đến quanh lúc tải lại) -> báo một lần sau SETTLE;
+  //     số không tăng -> không báo
+  state.boxes = [];
+  calls.length = 0;
+  const ctx2 = makeCtx(ss1);                    // "trang mới" đọc sessionStorage đã lưu
+  away();
+  await step("Messenger", 100); await step("(3) Messenger", 100);
+  await sleep(26000);
+  const n12 = notifs();
+  const cleared = ss1.getItem("mbAutoReload") === null;
+  check("12 after auto-reload, messages that arrived meanwhile are notified",
+    n12.length === 1 && n12[0].title === "Messenger" && n12[0].body === "(3)" && cleared && ctx2 !== ctx,
+    JSON.stringify({ n12, cleared }));
 
   process.exit(ok ? 0 : 1);
 })();
