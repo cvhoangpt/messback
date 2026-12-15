@@ -278,6 +278,7 @@ static AWAY: AtomicBool = AtomicBool::new(false);
 
 fn set_away(app: &AppHandle, away: bool) {
     AWAY.store(away, Ordering::SeqCst);
+    memwatch::note_away(away);
     push_away(app);
 }
 
@@ -324,6 +325,7 @@ mod cookies;
 mod media;
 #[cfg(target_os = "macos")]
 mod navctx;
+mod memwatch;
 mod update;
 mod i18n;
 mod settings;
@@ -494,6 +496,8 @@ fn observe_wake(app: &AppHandle) {
                         }
                         nudge_page(&app, "wake");
                     }
+                    // Vừa thức dậy sau khi để lâu: nếu trang đã phình bộ nhớ thì tải lại luôn.
+                    memwatch::check(&app, "wake");
                 });
             });
             let ns_name = NSString::from_str(name);
@@ -926,6 +930,9 @@ fn main() {
                 if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("call") {
                     init.push_str("\nwindow.__MESSBACK_CALL__ = true;\n");
                 }
+                if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("reload") {
+                    init.push_str("\nwindow.__MESSBACK_CONNLOG__ = true; window.__MESSBACK_LOGIN_ONLY__ = true;\n");
+                }
                 if std::env::var("MESSBACK_SELFTEST").as_deref() == Ok("conn") {
                     // Chỉ ghi nhật ký kết nối (không chạy các bài thử khác); MESSBACK_NO_NUDGE=1 để đo "trước khi sửa".
                     init.push_str("\nwindow.__MESSBACK_CONNLOG__ = true; window.__MESSBACK_LOGIN_ONLY__ = true;\n");
@@ -956,6 +963,7 @@ fn main() {
                     // Trang mới tải: báo lại trạng thái "đang không xem" cho trang
                     if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                         push_away(&load_handle);
+                        memwatch::note_page_loaded();
                     }
                     if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
                         && !QUITTING.load(Ordering::SeqCst)
@@ -1043,6 +1051,8 @@ fn main() {
             keep_running_when_hidden(&main_window);
             #[cfg(target_os = "macos")]
             observe_wake(&handle);
+            // Tải lại trang khi bộ nhớ quá cao và người dùng không dùng app (xem memwatch.rs)
+            memwatch::start(&handle);
             // Debug: MESSBACK_FAKE_WAKE_AFTER=<giây> gửi thông báo "máy vừa thức" giả để thử đường đi native.
             #[cfg(all(debug_assertions, target_os = "macos"))]
             if let Some(secs) = std::env::var("MESSBACK_FAKE_WAKE_AFTER").ok().filter(|_| selftest()).and_then(|v| v.parse::<u64>().ok()) {

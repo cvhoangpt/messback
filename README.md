@@ -51,6 +51,10 @@ later versions are Apple silicon only, and Intel installs simply stay on 0.2.4.
   on the Dock icon keeps updating.
 - ⚡ **Reconnects right after sleep**: when the Mac wakes up, Messback closes Messenger's dead realtime
   connection so the page reconnects immediately instead of waiting for its own timeout.
+- 🧹 **Stays fast when left open for days**: Messenger's page grows in memory over many hours, which makes
+  it sluggish. When it passes ~900 MB and you haven't used Messback for 10 minutes (no call open, nothing
+  typed in the message box), Messback reloads the page at most once an hour; messages that arrive around
+  the reload are still notified.
 - 🪟 **Keeps running when the window is closed**; click the Dock icon or press Cmd+0 to bring it back.
   Optional launch at login. Quit (Cmd+Q) exits completely.
 - 🔗 External links open in your default browser; downloads go to `~/Downloads` and are quarantined.
@@ -130,6 +134,8 @@ Set `MESSBACK_SELFTEST` when running a debug build:
 - `conn`: only logs the realtime connection (WebSocket open/close times, reconnect nudges; no message content).
   With `MESSBACK_FAKE_WAKE_AFTER=<seconds>` a fake "Mac woke up" event is sent; with `MESSBACK_NO_NUDGE=1`
   the reconnect nudge is disabled (to compare before/after).
+- `reload`: logs the memory check that may reload the page. Lower the limits to try it:
+  `MESSBACK_RELOAD_MB`, `MESSBACK_RELOAD_IDLE_SECS`, `MESSBACK_RELOAD_CHECK_SECS`, `MESSBACK_RELOAD_GAP_SECS`.
 - `mute`: mutes for 1 hour / until turned back on / unmutes and checks which notifications get through.
 - `notify`: simulates an incoming message while the window is hidden and checks a notification is sent.
 - With `MESSBACK_HIDE_AFTER=<seconds>` the main window hides itself (like closing it), to test background behaviour.
