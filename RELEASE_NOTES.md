@@ -2,15 +2,14 @@
 
 A lightweight Messenger (messenger.com) app for the Mac, built with Rust + Tauri.
 
+### What's new in 0.2.9
+- **Stays fast when left open for days:** Messenger's page slowly grows in memory when it runs for many hours, which made Messback sluggish. When it gets too big and you haven't used Messback for a while (no call open, nothing typed in the message box), Messback refreshes the page in the background, at most once an hour. Messages that arrive around the refresh still get a notification.
+
 ### What's new in 0.2.8
 - **Reconnects right after sleep:** when your Mac wakes up, Messback reconnects to Messenger straight away, so new messages show up again without the long wait after the app has been sitting unused.
 
 ### What's new in 0.2.7
 - **Facebook stays out of Messback:** after you log out, Messback goes back to the Messenger sign-in page instead of leaving you on facebook.com. Links to Facebook pages open in your browser; Facebook's sign-in, two-factor and account-recovery pages still work inside the app.
-
-### What's new in 0.2.6
-- **Mute notifications:** turn message notifications off for 1 hour, 8 hours or until you turn them back on, from *Messback → Mute Notifications* or in Settings. Messback remembers your choice after a restart, and the unread count on the Dock icon keeps updating while muted.
-- **Roomier Settings window:** a little taller, so every option fits without scrolling.
 
 > **Intel Macs:** 0.2.4 is the **last release that runs on Intel Macs**. Later versions are built for
 > **Apple silicon only** (M1 or later). Intel Macs keep working on 0.2.4; they just won't be offered newer versions.
